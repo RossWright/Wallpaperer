@@ -6,6 +6,8 @@ base: core26
 version: "1.2.0"
 summary: Set a different wallpaper on each monitor, or one spanned across them.
 description: |
+  Wallpaperer only works on the GNOME desktop.
+
   Wallpaperer shows the layout of your monitors. Select one for its own
   wallpaper, or several to span one picture across them. The list filters
   to pictures that fit the selection, and with auto-apply on, a click sets
