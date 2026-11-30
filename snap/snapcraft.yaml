@@ -4,17 +4,23 @@ title: Wallpaperer
 # Self-contained .NET publish does not rely on base libc for the app payload.
 base: core26
 version: "1.2.0"
-summary: Arrange pictures across monitors
+summary: Set a different wallpaper on each monitor, or one spanned across them.
 description: |
-  Wallpaperer shows your monitors, lets you place a picture on each one,
-  and applies them as a single spanned wallpaper on GNOME.
+  Wallpaperer shows the layout of your monitors. Select one for its own
+  wallpaper, or several to span one picture across them. The list filters
+  to pictures that fit the selection, and with auto-apply on, a click sets
+  the wallpaper.
 
-  Pictures are read from your home directory. A strict snap cannot ask
-  Mutter for the live monitor layout, so positions come from the window
-  system and can differ from GNOME's arrangement.
+  Wallpaperer scans your home folder and lists the pictures it finds. Hide
+  images and folders to keep that list to the ones you want.
 
-  Updates for the Snap build are delivered by snapd (snap refresh), not the
-  in-app Velopack updater used by the .deb and AppImage builds.
+  Choose zoom, fit, stretch, center or tile. Set background color for when
+  the wallpaper doesn't fill the screen. Layer centered transparent images
+  over wallpapers to make a new look.
+
+  Preview moves your windows aside so you can see the wallpaper on the
+  desktop and then puts everything right back. The first time you use
+  preview, a system permission dialog appears.
 license: Apache-2.0
 website: https://github.com/RossWright/Wallpaperer
 source-code: https://github.com/RossWright/Wallpaperer
@@ -22,10 +28,9 @@ issues: https://github.com/RossWright/Wallpaperer/issues
 contact: https://github.com/RossWright
 icon: snap/gui/wallpaperer.png
 
-grade: devel
+grade: stable
 # Strict: pictures under $HOME. personal-files for monitors.xml is omitted
-# because the store holds that plug for manual review and will not release
-# the snap to edge until a reviewer grants it.
+# because the store holds that plug for manual review.
 confinement: strict
 compression: lzo
 platforms:

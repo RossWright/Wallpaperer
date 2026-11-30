@@ -4,9 +4,12 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>Apache-2.0</project_license>
   <name>Wallpaperer</name>
-  <summary>Arrange pictures across monitors</summary>
+  <summary>Set a different wallpaper on each monitor, or one spanned across them.</summary>
   <description>
-    <p>Place a picture on each monitor, then apply them as one spanned wallpaper on GNOME.</p>
+    <p>Wallpaperer shows the layout of your monitors. Select one for its own wallpaper, or several to span one picture across them. The list filters to pictures that fit the selection, and with auto-apply on, a click sets the wallpaper.</p>
+    <p>Wallpaperer scans your home folder and lists the pictures it finds. Hide images and folders to keep that list to the ones you want.</p>
+    <p>Choose zoom, fit, stretch, center or tile. Set background color for when the wallpaper doesn't fill the screen. Layer centered transparent images over wallpapers to make a new look.</p>
+    <p>Preview moves your windows aside so you can see the wallpaper on the desktop and then puts everything right back. The first time you use preview, a system permission dialog appears.</p>
   </description>
   <launchable type="desktop-id">wallpaperer.desktop</launchable>
   <url type="homepage">https://github.com/RossWright/Wallpaperer</url>
