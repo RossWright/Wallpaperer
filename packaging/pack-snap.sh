@@ -46,6 +46,15 @@ PROJECT="$ROOT/src/Wallpaperer.csproj"
 rm -rf "$PUBLISH_DIR"
 mkdir -p "$(dirname "$PUBLISH_DIR")"
 
+echo "Restoring the linux-x64 target..."
+dotnet restore "$PROJECT" --runtime linux-x64 --nologo
+
+echo "Cleaning the Release linux-x64 output..."
+dotnet clean "$PROJECT" \
+  --configuration "$CONFIGURATION" \
+  --runtime linux-x64 \
+  --nologo
+
 echo "Publishing Wallpaperer (linux-x64, self-contained)..."
 dotnet publish "$PROJECT" \
   --configuration "$CONFIGURATION" \
@@ -62,12 +71,26 @@ if [[ ! -x "$PUBLISH_DIR/Wallpaperer" || ! -f "$PUBLISH_DIR/libcoreclr.so" ]]; t
   exit 1
 fi
 
+# Loaded ahead of the real libICE/libSM because LD_LIBRARY_PATH lists $SNAP/bin first.
+# The real libSM aborts when GNOME has no session manager.
+echo "Building session-manager stubs..."
+as -o "$PUBLISH_DIR/session-stub.o" "$ROOT/packaging/session-stub.s"
+ld -shared -soname libICE.so.6 -o "$PUBLISH_DIR/libICE.so.6" "$PUBLISH_DIR/session-stub.o"
+ld -shared -soname libSM.so.6 -o "$PUBLISH_DIR/libSM.so.6" "$PUBLISH_DIR/session-stub.o"
+rm -f "$PUBLISH_DIR/session-stub.o"
+cp -f "$ROOT/packaging/restart-once" "$PUBLISH_DIR/restart-once"
+chmod +x "$PUBLISH_DIR/restart-once"
+
 mkdir -p "$ROOT/snap/gui"
 cp -f "$ROOT/packaging/icons/hicolor/256x256/apps/wallpaperer.png" "$ROOT/snap/gui/wallpaperer.png"
 
 if grep -qE '^version:' "$SNAPCRAFT_YAML"; then
   sed -i -E "s/^version: .*/version: \"$VERSION\"/" "$SNAPCRAFT_YAML"
 fi
+
+# A previous pack can leave desktop files in prime/. Snapcraft keeps those
+# files, so an old launcher would be installed beside the current one.
+rm -f "$ROOT/prime/meta/gui/"*.desktop
 
 echo "Packing snap (destructive-mode on host)..."
 cd "$ROOT"

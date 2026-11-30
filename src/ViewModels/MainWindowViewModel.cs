@@ -565,6 +565,16 @@ public partial class MainWindowViewModel : ObservableObject
                 break;
         }
 
+        if (devices.Count == 0 && UserHome.IsSnap && screens is not null)
+        {
+            var fromWindow = AvaloniaMonitorLayoutSource.FromScreens(screens);
+            if (fromWindow.Count > 0)
+            {
+                devices = fromWindow;
+                warning = null;
+            }
+        }
+
         if (generation != _layoutGeneration || _shuttingDown)
             return;
 
@@ -633,7 +643,7 @@ public partial class MainWindowViewModel : ObservableObject
         IsScanningPictures = true;
         _scanning = true;
         BeginBackgroundWork();
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var home = UserHome.Directory();
         var found = new List<PictureRecord>();
         try
         {

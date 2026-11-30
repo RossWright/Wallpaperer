@@ -19,7 +19,7 @@ public sealed class UiSettingsStore
         IReadOnlyList<string>? shownImages = null,
         string? aspectFilterId = null,
         MonitorDiscovery monitorDiscovery = MonitorDiscovery.Mutter,
-        bool hideDuplicateImages = false)
+        bool hideDuplicateImages = true)
     {
         _path = path;
         SizeFilterId = sizeFilterId;
@@ -52,6 +52,9 @@ public sealed class UiSettingsStore
 
     public List<string> ShownImages { get; }
 
+    private static MonitorDiscovery DefaultDiscovery() =>
+        UserHome.IsSnap ? MonitorDiscovery.Avalonia : MonitorDiscovery.Mutter;
+
     public static string DefaultPath()
     {
         var share = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -63,7 +66,7 @@ public sealed class UiSettingsStore
         try
         {
             if (!File.Exists(path))
-                return new UiSettingsStore(path, null);
+                return new UiSettingsStore(path, null, monitorDiscovery: DefaultDiscovery());
 
             var file = JsonSerializer.Deserialize<SettingsFile>(File.ReadAllText(path), JsonOptions);
             return new UiSettingsStore(
@@ -75,12 +78,12 @@ public sealed class UiSettingsStore
                 file?.HiddenFolders,
                 file?.ShownImages,
                 file?.AspectFilterId,
-                MonitorDiscoveryNames.Parse(file?.MonitorDiscovery),
-                file?.HideDuplicateImages ?? false);
+                file?.MonitorDiscovery is null ? DefaultDiscovery() : MonitorDiscoveryNames.Parse(file.MonitorDiscovery),
+                file?.HideDuplicateImages ?? true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {
-            return new UiSettingsStore(path, null);
+            return new UiSettingsStore(path, null, monitorDiscovery: DefaultDiscovery());
         }
     }
 
@@ -121,5 +124,5 @@ public sealed class UiSettingsStore
         [property: JsonPropertyName("shownImages")] List<string>? ShownImages = null,
         [property: JsonPropertyName("aspectFilterId")] string? AspectFilterId = null,
         [property: JsonPropertyName("monitorDiscovery")] string? MonitorDiscovery = null,
-        [property: JsonPropertyName("hideDuplicateImages")] bool HideDuplicateImages = false);
+        [property: JsonPropertyName("hideDuplicateImages")] bool HideDuplicateImages = true);
 }

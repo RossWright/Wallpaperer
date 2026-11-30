@@ -40,9 +40,11 @@ plugs:
 apps:
   wallpaperer:
     command: bin/Wallpaperer
+    command-chain:
+      - bin/restart-once
     # App Center matches this id to the desktop entry.
     common-id: io.github.RossWright.Wallpaperer
-    desktop: meta/gui/io.github.RossWright.Wallpaperer.desktop
+    desktop: snap/gui/wallpaperer.desktop
     plugs:
       - desktop
       - desktop-legacy
@@ -59,7 +61,7 @@ apps:
       # The home interface cannot write ~/.local or ~/.cache.
       XDG_DATA_HOME: $SNAP_USER_DATA/.local/share
       XDG_CACHE_HOME: $SNAP_USER_DATA/.cache
-      # Leave XDG_CONFIG_HOME alone so gsettings writes the real desktop dconf.
+      # restart-once points XDG_CONFIG_HOME at the real desktop dconf.
       XDG_DATA_DIRS: $SNAP/usr/share:$XDG_DATA_DIRS
       GSETTINGS_SCHEMA_DIR: $SNAP/usr/share/glib-2.0/schemas
       GIO_MODULE_DIR: $SNAP/usr/lib/x86_64-linux-gnu/gio/modules
@@ -109,3 +111,7 @@ parts:
       - python3
       - python3-gi
       - gir1.2-glib-2.0
+      - libicu78
+    override-prime: |
+      craftctl default
+      glib-compile-schemas "$CRAFT_PRIME/usr/share/glib-2.0/schemas"

@@ -1,0 +1,24 @@
+#!/bin/sh
+# HOME inside a strict snap is the snap data directory. gsettings and the
+# preview helper would otherwise write a private dconf the desktop never reads.
+if [ -n "${SNAP_REAL_HOME:-}" ]; then
+  export XDG_CONFIG_HOME="${SNAP_REAL_HOME}/.config"
+fi
+
+# libfontconfig aborts while writing its cache on the first launch.
+# That cache is already on disk when the process dies, so starting once
+# more brings the window up.
+"$@" &
+pid=$!
+trap 'kill "$pid" 2>/dev/null; wait "$pid"; exit 143' TERM INT
+i=0
+while [ "$i" -lt 25 ]; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+        wait "$pid"
+        trap - TERM INT
+        exec "$@"
+    fi
+    sleep 0.1
+    i=$((i + 1))
+done
+wait "$pid"

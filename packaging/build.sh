@@ -48,6 +48,15 @@ if [[ ! -f "$PROJECT" || ! -f "$DESKTOP_TEMPLATE" ]]; then
   exit 1
 fi
 
+echo "Restoring the linux-x64 target..."
+dotnet restore "$PROJECT" --runtime linux-x64 --nologo
+
+echo "Cleaning the Release linux-x64 output..."
+dotnet clean "$PROJECT" \
+  --configuration Release \
+  --runtime linux-x64 \
+  --nologo
+
 echo "Publishing Wallpaperer (linux-x64, self-contained)..."
 dotnet publish "$PROJECT" \
   --configuration Release \

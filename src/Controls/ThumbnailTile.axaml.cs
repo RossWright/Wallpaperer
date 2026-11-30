@@ -23,7 +23,23 @@ public partial class ThumbnailTile : UserControl
     {
         InitializeComponent();
         var menu = new ContextMenu { MaxHeight = 720 };
-        menu.Opening += (_, _) => PopulateMenu(menu);
+        menu.Opening += (_, _) =>
+        {
+            try
+            {
+                PopulateMenu(menu);
+            }
+            catch (Exception)
+            {
+                if (menu.Items.Count > 0 || _item is null)
+                    return;
+
+                var picture = _item;
+                var viewModel = TopLevel.GetTopLevel(this)?.DataContext as MainWindowViewModel;
+                menu.Items.Add(CommandItem("Open this image", () => OpenPicture(viewModel, picture.Path)));
+                menu.Items.Add(CommandItem("Open folder", () => OpenContainingFolder(viewModel, picture.Path)));
+            }
+        };
         ContextMenu = menu;
         PointerPressed += OnPointerPressed;
         PointerMoved += OnPointerMoved;
@@ -217,14 +233,23 @@ public partial class ThumbnailTile : UserControl
 
     private static double MeasuredTextWidth(string text)
     {
-        var formatted = new FormattedText(
-            text,
-            CultureInfo.CurrentCulture,
-            FlowDirection.LeftToRight,
-            new Typeface(FontFamily.Default),
-            14,
-            null);
-        return formatted.Width * 1.45;
+        try
+        {
+            // FontFamily.Default follows the platform font. A font with no
+            // character map makes FormattedText throw and closes the window.
+            var formatted = new FormattedText(
+                text,
+                CultureInfo.CurrentCulture,
+                FlowDirection.LeftToRight,
+                new Typeface(new FontFamily("avares://Avalonia.Fonts.Inter/Assets#Inter")),
+                14,
+                null);
+            return formatted.Width * 1.45;
+        }
+        catch (Exception)
+        {
+            return text.Length * 8;
+        }
     }
 
     private static void OpenPicture(MainWindowViewModel? viewModel, string path) =>

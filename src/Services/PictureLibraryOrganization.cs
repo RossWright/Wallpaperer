@@ -78,7 +78,7 @@ public static class PictureLibraryOrganization
 
     public static IReadOnlyList<string> AncestorFolders(string imagePath)
     {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var home = UserHome.Directory();
         var homeKey = string.IsNullOrEmpty(home) ? null : Normalize(home);
         var folders = new List<string>();
         var folder = FolderOf(imagePath);
@@ -139,7 +139,7 @@ public static class PictureLibraryOrganization
     public static string DisplayFolder(string folder)
     {
         var normalized = Normalize(folder);
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var home = UserHome.Directory();
         if (!string.IsNullOrEmpty(home))
         {
             var homeKey = Normalize(home);

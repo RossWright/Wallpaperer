@@ -8,7 +8,7 @@
   <description>
     <p>Place a picture on each monitor, then apply them as one spanned wallpaper on GNOME.</p>
   </description>
-  <launchable type="desktop-id">io.github.RossWright.Wallpaperer.desktop</launchable>
+  <launchable type="desktop-id">wallpaperer.desktop</launchable>
   <url type="homepage">https://github.com/RossWright/Wallpaperer</url>
   <developer id="io.github.RossWright">
     <name>Pross Co.</name>

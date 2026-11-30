@@ -344,7 +344,7 @@ public class MonitorSelectionTests
                 new MutterMonitorLayoutSource(new IdleProcessRunner()),
                 new GnomeWallpaperApplier(new IdleProcessRunner()),
                 new ThumbnailCache(directory),
-                new UiSettingsStore(settingsPath, null),
+                new UiSettingsStore(settingsPath, null, hideDuplicateImages: false),
                 EmptyCurrentWallpaperSource.Instance,
                 wallpaperDirectory: directory);
             typeof(MainWindowViewModel)

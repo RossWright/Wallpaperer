@@ -31,6 +31,7 @@ public class UiSettingsStoreTests
             var olderFile = UiSettingsStore.Load(path);
             Assert.Equal("1920x1080", olderFile.SizeFilterId);
             Assert.False(olderFile.AutoApply);
+            Assert.True(olderFile.HideDuplicateImages);
             Assert.Empty(olderFile.Pins);
             Assert.Empty(olderFile.HiddenImages);
             Assert.Empty(olderFile.HiddenFolders);
@@ -42,11 +43,11 @@ public class UiSettingsStoreTests
             var avalonia = UiSettingsStore.Load(path);
             Assert.Equal(MonitorDiscovery.Avalonia, avalonia.MonitorDiscovery);
             Assert.Equal("3840x2160", avalonia.SizeFilterId);
-            Assert.False(avalonia.HideDuplicateImages);
+            Assert.True(avalonia.HideDuplicateImages);
 
-            avalonia.HideDuplicateImages = true;
+            avalonia.HideDuplicateImages = false;
             avalonia.Save();
-            Assert.True(UiSettingsStore.Load(path).HideDuplicateImages);
+            Assert.False(UiSettingsStore.Load(path).HideDuplicateImages);
         }
         finally
         {
