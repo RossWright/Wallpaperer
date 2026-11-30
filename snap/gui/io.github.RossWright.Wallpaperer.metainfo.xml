@@ -6,7 +6,7 @@
   <name>Wallpaperer</name>
   <summary>Set a different wallpaper on each monitor, or one spanned across them.</summary>
   <description>
-    <p>Wallpaperer only works on the GNOME desktop.</p>
+    <p>Wallpaperer only works on the GNOME desktop (Ubuntu, Fedora, and Debian).</p>
     <p>Wallpaperer shows the layout of your monitors. Select one for its own wallpaper, or several to span one picture across them. The list filters to pictures that fit the selection, and with auto-apply on, a click sets the wallpaper.</p>
     <p>Wallpaperer scans your home folder and lists the pictures it finds. Hide images and folders to keep that list to the ones you want.</p>
     <p>Choose zoom, fit, stretch, center or tile. Set background color for when the wallpaper doesn't fill the screen. Layer centered transparent images over wallpapers to make a new look.</p>
