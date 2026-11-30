@@ -5,7 +5,7 @@ namespace Wallpaperer.Tests;
 public class GnomeWallpaperApplierTests
 {
     [Fact]
-    public async Task Apply_sets_both_uris_then_spanned_and_deletes_older_span_files()
+    public async Task Apply_sets_both_uris_then_spanned_and_keeps_older_span_files()
     {
         var root = TempDirectory();
         try
@@ -27,7 +27,7 @@ public class GnomeWallpaperApplierTests
                 "set org.gnome.desktop.background picture-options " + GnomeWallpaperApplier.Quote("spanned"),
             ], runner.Calls.Select(call => string.Join(' ', call.Arguments)));
             Assert.True(File.Exists(current));
-            Assert.False(File.Exists(older));
+            Assert.True(File.Exists(older));
         }
         finally
         {

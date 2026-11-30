@@ -265,7 +265,7 @@ public class WallpaperComposerTests
     }
 
     [Fact]
-    public void SaveJpeg_uses_the_span_timestamp_name()
+    public void SaveJpeg_uses_the_wallpaperer_timestamp_name()
     {
         var root = TempDirectory();
         try
@@ -275,7 +275,7 @@ public class WallpaperComposerTests
                 bitmap,
                 root,
                 new DateTimeOffset(2026, 10, 29, 23, 15, 4, TimeSpan.Zero));
-            Assert.Equal("span-20261029-231504.jpg", Path.GetFileName(path));
+            Assert.Equal("wallpaperer-20261029231504.jpg", Path.GetFileName(path));
             var header = File.ReadAllBytes(path)[..2];
             Assert.Equal(new byte[] { 0xFF, 0xD8 }, header);
         }

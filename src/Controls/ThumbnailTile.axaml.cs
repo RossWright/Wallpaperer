@@ -1,8 +1,11 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Threading;
 using Wallpaperer.Services;
 using Wallpaperer.ViewModels;
 
@@ -13,6 +16,7 @@ public partial class ThumbnailTile : UserControl
     private PictureItemViewModel? _item;
     private PointerPressedEventArgs? _press;
     private Point _origin;
+    private Point _pointer;
     private bool _dragging;
 
     public ThumbnailTile()
@@ -58,11 +62,25 @@ public partial class ThumbnailTile : UserControl
             return;
 
         if (TopLevel.GetTopLevel(this)?.DataContext is MainWindowViewModel viewModel)
-            _ = _item.LoadThumbnailAsync(viewModel.Thumbnails);
+            _ = LoadAndRememberAsync(viewModel, _item);
+    }
+
+    private async Task LoadAndRememberAsync(MainWindowViewModel viewModel, PictureItemViewModel item)
+    {
+        var identity = await item.LoadThumbnailAsync(viewModel.Thumbnails);
+        if (identity.ContentHash is null && identity.VisualHash is null)
+            return;
+
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (ReferenceEquals(_item, item))
+                viewModel.RememberPictureIdentity(item, identity.ContentHash, identity.VisualHash);
+        });
     }
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        _pointer = e.GetPosition(this);
         if (_item is null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             return;
 
@@ -75,6 +93,7 @@ public partial class ThumbnailTile : UserControl
 
     private async void OnPointerMoved(object? sender, PointerEventArgs e)
     {
+        _pointer = e.GetPosition(this);
         if (_press is null || _dragging || _item is null)
             return;
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
@@ -83,7 +102,7 @@ public partial class ThumbnailTile : UserControl
             return;
         }
 
-        var point = e.GetPosition(this);
+        var point = _pointer;
         if (Math.Abs(point.X - _origin.X) < 6 && Math.Abs(point.Y - _origin.Y) < 6)
             return;
 
@@ -128,48 +147,103 @@ public partial class ThumbnailTile : UserControl
 
         var viewModel = TopLevel.GetTopLevel(this)?.DataContext as MainWindowViewModel;
         var picture = _item;
-        menu.Items.Add(CommandItem("move image to top", () => viewModel?.MoveImageToTop(picture)));
-        menu.Items.Add(CommandItem("move folder to top", () => viewModel?.MoveFolderToTop(picture)));
-        menu.Items.Add(CommandItem("hide this image", () => viewModel?.HideImage(picture)));
+        menu.Items.Add(CommandItem("Open this image", () => OpenPicture(viewModel, picture.Path)));
+        menu.Items.Add(CommandItem("Open folder", () => OpenContainingFolder(viewModel, picture.Path)));
+        if (viewModel is not null && viewModel.IsSavedWallpaper(picture.Path))
+            return;
+        if (viewModel is not null && viewModel.IsPictureHidden(picture.Path))
+        {
+            menu.Items.Add(CommandItem("Show this image", () => viewModel.ShowImage(picture)));
+            return;
+        }
 
+        menu.Items.Add(CommandItem("Move image to top", () => viewModel?.MoveImageToTop(picture)));
         var folders = PictureLibraryOrganization.AncestorFolders(picture.Path);
         if (folders.Count > 0)
+            menu.Items.Add(FolderMenu("Move folder to top", folders, folder => viewModel?.MoveFolderToTop(folder)));
+        menu.Items.Add(CommandItem("Hide this image", () => viewModel?.HideImage(picture)));
+        if (folders.Count > 0)
+            menu.Items.Add(FolderMenu("Hide folder", folders, folder => viewModel?.HideFolder(folder)));
+    }
+
+    private MenuItem FolderItem(string folder, Action action, double limit)
+    {
+        var full = PictureLibraryOrganization.DisplayFolder(folder);
+        var text = PictureLibraryOrganization.ShortenFolderLabel(full, candidate => MeasuredTextWidth(candidate) <= limit);
+        var item = new MenuItem
         {
-            var immediate = folders[0];
-            menu.Items.Add(CommandItem("hide this folder", () => viewModel?.HideFolder(immediate)));
-            if (folders.Count > 1)
+            Header = new TextBlock
             {
-                var hideParent = new MenuItem { Header = "hide a parent folder" };
-                foreach (var folder in folders.Skip(1))
-                {
-                    var chosen = folder;
-                    hideParent.Items.Add(CommandItem(
-                        PictureLibraryOrganization.DisplayFolder(chosen),
-                        () => viewModel?.HideFolder(chosen)));
-                }
+                Text = text,
+                MaxWidth = limit,
+            },
+        };
+        ToolTip.SetTip(item, full);
+        item.Click += (_, args) =>
+        {
+            action();
+            args.Handled = true;
+        };
+        return item;
+    }
 
-                menu.Items.Add(hideParent);
-            }
-        }
-        if (viewModel is null || !viewModel.IsPictureHidden(picture.Path))
-            return;
-
-        menu.Items.Add(new Separator());
-        menu.Items.Add(CommandItem("show this image", () => viewModel.ShowImage(picture)));
-        var covered = viewModel.HiddenFoldersCovering(picture.Path);
-        if (covered.Count == 0)
-            return;
-
-        var showFolder = new MenuItem { Header = "show folder" };
-        foreach (var folder in covered)
+    private MenuItem FolderMenu(string header, IReadOnlyList<string> folders, Action<string> action)
+    {
+        var item = new MenuItem { Header = header };
+        var limit = FolderLabelWidth();
+        foreach (var folder in folders)
         {
             var chosen = folder;
-            showFolder.Items.Add(CommandItem(
-                PictureLibraryOrganization.DisplayFolder(chosen),
-                () => viewModel.ShowFolder(chosen)));
+            item.Items.Add(FolderItem(chosen, () => action(chosen), limit));
         }
 
-        menu.Items.Add(showFolder);
+        return item;
+    }
+
+    private double FolderLabelWidth()
+    {
+        var top = TopLevel.GetTopLevel(this);
+        var origin = top is null ? null : this.TranslatePoint(_pointer, top);
+        if (top is null || origin is null)
+            return 240;
+
+        var parentWidth = MeasuredTextWidth("Move folder to top") + 96;
+        var besideMenu = top.ClientSize.Width - origin.Value.X - parentWidth - 80;
+        // The submenu clamps to the window and clips whatever does not fit.
+        // Keeping the label inside a modest width leaves the tail, which is
+        // the part that distinguishes these folders.
+        return Math.Clamp(besideMenu, 180, 280);
+    }
+
+    private static double MeasuredTextWidth(string text)
+    {
+        var formatted = new FormattedText(
+            text,
+            CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight,
+            new Typeface(FontFamily.Default),
+            14,
+            null);
+        return formatted.Width * 1.45;
+    }
+
+    private static void OpenPicture(MainWindowViewModel? viewModel, string path) =>
+        OpenWith(viewModel, () => FileOpener.Open(path));
+
+    private static void OpenContainingFolder(MainWindowViewModel? viewModel, string path) =>
+        OpenWith(viewModel, () => FileOpener.OpenFolder(path));
+
+    private static void OpenWith(MainWindowViewModel? viewModel, Action open)
+    {
+        try
+        {
+            open();
+        }
+        catch (Exception exception)
+        {
+            if (viewModel is not null)
+                viewModel.Status = exception.Message;
+        }
     }
 
     private static MenuItem CommandItem(string header, Action action)

@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text.Json.Serialization;
 
 namespace Wallpaperer.Services;
@@ -11,6 +12,17 @@ public sealed record LibraryPin(
 }
 
 public sealed record PictureArrangementResult(IReadOnlyList<string> Paths, int HiddenCount);
+
+public readonly record struct DuplicateCandidate(
+    string Path,
+    int Width,
+    int Height,
+    long Length,
+    string? ContentHash,
+    ulong? VisualHash,
+    DateTime ModifiedUtc = default);
+
+public readonly record struct DuplicateChoice(string Keep, IReadOnlyList<string> Discard);
 
 public static class PictureLibraryOrganization
 {
@@ -96,6 +108,34 @@ public static class PictureLibraryOrganization
         return AncestorFolders(imagePath).Where(hidden.Contains).ToList();
     }
 
+    public static string ShortenFolderLabel(string displayPath, Func<string, bool> fits)
+    {
+        if (string.IsNullOrEmpty(displayPath) || fits(displayPath))
+            return displayPath;
+
+        var parts = displayPath.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0)
+            return displayPath;
+
+        for (var drop = 1; drop < parts.Length; drop++)
+        {
+            var candidate = ".../" + string.Join('/', parts[drop..]);
+            if (fits(candidate))
+                return candidate;
+        }
+
+        var leaf = parts[^1];
+        var stem = parts.Length > 1 ? ".../" : "";
+        for (var length = leaf.Length - 1; length >= 1; length--)
+        {
+            var candidate = stem + leaf[..length] + "...";
+            if (fits(candidate))
+                return candidate;
+        }
+
+        return stem.Length > 0 ? ".../" : "...";
+    }
+
     public static string DisplayFolder(string folder)
     {
         var normalized = Normalize(folder);
@@ -112,20 +152,178 @@ public static class PictureLibraryOrganization
         return normalized;
     }
 
+    public static IReadOnlyList<string> HideDuplicateCopies(IReadOnlyList<DuplicateCandidate> ordered, bool keepNewest = false)
+    {
+        var clusters = Cluster(ordered);
+        var best = Winners(ordered, clusters, keepNewest);
+        var drop = new HashSet<int>();
+        for (var index = 0; index < ordered.Count; index++)
+        {
+            var root = clusters.Find(index);
+            if (clusters.Size(root) > 1 && best[root] != index)
+                drop.Add(index);
+        }
+
+        if (drop.Count == 0)
+            return ordered.Select(picture => picture.Path).ToArray();
+
+        var kept = new List<string>(ordered.Count - drop.Count);
+        for (var index = 0; index < ordered.Count; index++)
+        {
+            if (!drop.Contains(index))
+                kept.Add(ordered[index].Path);
+        }
+
+        return kept;
+    }
+
+    public static DuplicateChoice ChooseDuplicate(IReadOnlyList<DuplicateCandidate> ordered, string focus, bool keepNewest = false)
+    {
+        var focusIndex = -1;
+        for (var index = 0; index < ordered.Count; index++)
+        {
+            if (ordered[index].Path == focus)
+            {
+                focusIndex = index;
+                break;
+            }
+        }
+
+        if (focusIndex < 0)
+            return new DuplicateChoice(focus, []);
+
+        var clusters = Cluster(ordered);
+        var best = Winners(ordered, clusters, keepNewest);
+        var root = clusters.Find(focusIndex);
+        var keep = best[root];
+        var discard = new List<string>();
+        for (var index = 0; index < ordered.Count; index++)
+        {
+            if (clusters.Find(index) == root && index != keep)
+                discard.Add(ordered[index].Path);
+        }
+
+        return new DuplicateChoice(ordered[keep].Path, discard);
+    }
+
+    private static Dictionary<int, int> Winners(IReadOnlyList<DuplicateCandidate> ordered, Clusters clusters, bool keepNewest)
+    {
+        var best = new Dictionary<int, int>();
+        for (var index = 0; index < ordered.Count; index++)
+        {
+            var root = clusters.Find(index);
+            if (!best.TryGetValue(root, out var chosen) || Prefer(ordered[index], index, ordered[chosen], chosen, keepNewest))
+                best[root] = index;
+        }
+
+        return best;
+    }
+
+    private static bool Prefer(
+        DuplicateCandidate picture,
+        int index,
+        DuplicateCandidate current,
+        int currentIndex,
+        bool keepNewest)
+    {
+        if (keepNewest && picture.ModifiedUtc != current.ModifiedUtc)
+            return picture.ModifiedUtc > current.ModifiedUtc;
+
+        if (picture.Length != current.Length)
+            return picture.Length > current.Length;
+
+        return index < currentIndex;
+    }
+
+    private static Clusters Cluster(IReadOnlyList<DuplicateCandidate> ordered)
+    {
+        var clusters = new Clusters(ordered.Count);
+        var byContent = new Dictionary<(int Width, int Height, string Hash), int>();
+        var byVisual = new Dictionary<(int Width, int Height, ulong Hash), int>();
+        for (var index = 0; index < ordered.Count; index++)
+        {
+            var picture = ordered[index];
+            if (picture.Width <= 0 || picture.Height <= 0)
+                continue;
+
+            if (!string.IsNullOrEmpty(picture.ContentHash))
+            {
+                var key = (picture.Width, picture.Height, picture.ContentHash);
+                if (byContent.TryGetValue(key, out var previous))
+                    clusters.Union(previous, index);
+                else
+                    byContent[key] = index;
+            }
+
+            if (picture.VisualHash is not ulong visual)
+                continue;
+
+            var exact = (picture.Width, picture.Height, visual);
+            if (byVisual.TryGetValue(exact, out var same))
+                clusters.Union(same, index);
+            else
+                byVisual[exact] = index;
+
+            for (var bit = 0; bit < 64; bit++)
+            {
+                var neighbor = visual ^ (1ul << bit);
+                if (byVisual.TryGetValue((picture.Width, picture.Height, neighbor), out var near))
+                    clusters.Union(near, index);
+            }
+        }
+
+        return clusters;
+    }
+
+    private sealed class Clusters(int count)
+    {
+        private readonly int[] _parent = Enumerable.Range(0, count).ToArray();
+        private readonly int[] _size = Enumerable.Repeat(1, count).ToArray();
+
+        public int Find(int index)
+        {
+            while (_parent[index] != index)
+            {
+                _parent[index] = _parent[_parent[index]];
+                index = _parent[index];
+            }
+
+            return index;
+        }
+
+        public int Size(int root) => _size[Find(root)];
+
+        public void Union(int left, int right)
+        {
+            left = Find(left);
+            right = Find(right);
+            if (left == right)
+                return;
+
+            if (_size[left] < _size[right])
+                (left, right) = (right, left);
+
+            _parent[right] = left;
+            _size[left] += _size[right];
+        }
+    }
+
     public static PictureArrangementResult Arrange(
         IReadOnlyList<string> newestFirst,
         IReadOnlyList<LibraryPin> pins,
         IReadOnlyList<string> hiddenImages,
         IReadOnlyList<string> hiddenFolders,
         IReadOnlyList<string> shownImages,
-        bool showHidden)
+        bool showHidden,
+        IReadOnlySet<string>? alwaysFirst = null)
     {
         var byPath = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var path in newestFirst)
             byPath.TryAdd(Normalize(path), path);
 
         var visibility = new PictureVisibility(hiddenImages, hiddenFolders, shownImages);
-        bool IsPictureHidden(string path) => visibility.IsHidden(path);
+        bool IsAlwaysFirst(string path) => alwaysFirst is not null && alwaysFirst.Contains(Normalize(path));
+        bool IsPictureHidden(string path) => !IsAlwaysFirst(path) && visibility.IsHidden(path);
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var main = new List<string>();
@@ -137,6 +335,12 @@ public static class PictureLibraryOrganization
                 return;
 
             main.Add(byPath[key]);
+        }
+
+        foreach (var path in newestFirst)
+        {
+            if (IsAlwaysFirst(path))
+                Take(path);
         }
 
         foreach (var pin in pins)
@@ -194,23 +398,32 @@ public static class PictureLibraryOrganization
         List<string> hiddenFolders,
         List<string> shownImages,
         string path,
+        IEnumerable<string> knownPaths) =>
+        PinFolder(pins, hiddenImages, hiddenFolders, shownImages, FolderOf(path), knownPaths);
+
+    public static void PinFolder(
+        List<LibraryPin> pins,
+        List<string> hiddenImages,
+        List<string> hiddenFolders,
+        List<string> shownImages,
+        string folder,
         IEnumerable<string> knownPaths)
     {
-        var folder = FolderOf(path);
+        var chosen = Normalize(folder);
         pins.RemoveAll(pin =>
-            (pin.Kind == LibraryPin.Folder && Normalize(pin.Path) == folder)
-            || (pin.Kind == LibraryPin.Image && FolderOf(pin.Path) == folder));
-        pins.Insert(0, new LibraryPin(LibraryPin.Folder, folder));
-        hiddenFolders.RemoveAll(item => Normalize(item) == folder);
-        hiddenImages.RemoveAll(item => FolderOf(item) == folder);
-        if (IsCoveredByHiddenFolder(path, hiddenFolders))
+            (pin.Kind == LibraryPin.Folder && Normalize(pin.Path) == chosen)
+            || (pin.Kind == LibraryPin.Image && FolderOf(pin.Path) == chosen));
+        pins.Insert(0, new LibraryPin(LibraryPin.Folder, chosen));
+        hiddenFolders.RemoveAll(item => Normalize(item) == chosen);
+        hiddenImages.RemoveAll(item => FolderOf(item) == chosen);
+        if (IsCoveredByHiddenFolder(Path.Combine(chosen, "picture"), hiddenFolders))
         {
-            foreach (var other in knownPaths.Where(item => FolderOf(item) == folder))
+            foreach (var other in knownPaths.Where(item => FolderOf(item) == chosen))
                 AddDistinct(shownImages, Normalize(other));
         }
         else
         {
-            shownImages.RemoveAll(item => FolderOf(item) == folder);
+            shownImages.RemoveAll(item => FolderOf(item) == chosen);
         }
     }
 
@@ -231,6 +444,7 @@ public static class PictureLibraryOrganization
     {
         var normalized = Normalize(folder);
         AddDistinct(hiddenFolders, normalized);
+        RemoveNestedHiddenFolders(hiddenFolders);
         pins.RemoveAll(pin => IsInside(pin.Kind == LibraryPin.Folder ? pin.Path : FolderOf(pin.Path), normalized));
         hiddenImages.RemoveAll(item => IsInside(FolderOf(item), normalized));
         shownImages.RemoveAll(item => IsInside(FolderOf(item), normalized));
@@ -252,6 +466,16 @@ public static class PictureLibraryOrganization
 
     public static void ShowFolder(List<string> hiddenFolders, string folder) =>
         hiddenFolders.RemoveAll(item => Normalize(item) == Normalize(folder));
+
+    public static void RemoveNestedHiddenFolders(List<string> hiddenFolders)
+    {
+        var normalized = hiddenFolders.Select(Normalize).Distinct(StringComparer.Ordinal).ToList();
+        var kept = normalized
+            .Where(folder => !normalized.Any(other => other != folder && IsInside(folder, other)))
+            .ToList();
+        hiddenFolders.Clear();
+        hiddenFolders.AddRange(kept);
+    }
 
     private static bool IsInside(string path, string folder)
     {

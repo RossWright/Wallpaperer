@@ -77,11 +77,11 @@ Interpretation:
 
 Reload when Avalonia raises `Screens.Changed`, and once at startup. Match existing assignments by connector name. Drop assignments whose connector disappeared. New connectors start empty.
 
-If the Mutter call fails, build the same model from Avalonia `TopLevel.Screens`: `Bounds` is the rectangle, `Scaling` is the scale, `IsPrimary` and `DisplayName` map directly, and the connector id is `DisplayName` plus the bounds origin. The status line must say that layout came from Avalonia and may not match GNOME.
+Monitor discovery is the `monitorDiscovery` setting: `mutter`, `monitors-file`, or `avalonia`. Avalonia uses `TopLevel.Screens`. `Bounds` is the pixel rectangle, `IsPrimary` and `DisplayName` map directly, and the connector id is `DisplayName` plus the bounds origin. Store scale as 1, because those bounds are already pixels.
 
 ## Picture library
 
-On startup, scan `$HOME` on a background thread and add thumbnails as files are found. Closing the window cancels the scan.
+On startup, load `~/.local/share/wallpaperer/picture-catalog.json` and show those pictures immediately, using the thumbnail cache. Then scan `$HOME` on a background thread. When the scan finishes, replace the grid, rewrite the catalog, and delete cached thumbnails whose picture is gone or has changed. Closing the window cancels the scan and leaves the previous catalog in place. Hidden images, hidden folders, and pins stay in `ui-settings.json`.
 
 Include a file when all of these are true:
 

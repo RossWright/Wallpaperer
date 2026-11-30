@@ -117,6 +117,27 @@ public class SizeFilterCatalogTests
     }
 
     [Fact]
+    public void A_staggered_bottom_row_matches_its_pixel_span()
+    {
+        var monitors = new List<MonitorDevice>
+        {
+            Device("HDMI-1", 3840, 0, 3840, 2160),
+            Device("DP-2", 0, 2135, 3840, 2160),
+            Device("DP-3", 3840, 2160, 3840, 2160),
+            Device("DP-1", 7680, 2135, 3840, 2160),
+        };
+        var bottom = new[] { monitors[1], monitors[2], monitors[3] };
+        var options = SizeFilterCatalog.Build(monitors);
+        var aspects = SizeFilterCatalog.BuildAspects(monitors);
+        var aspect = SizeFilterCatalog.AspectOf(11520, 2185);
+
+        Assert.Equal("2304:437", aspect.Id);
+        Assert.Contains(aspects, option => option.Id == aspect.Id);
+        var sized = SizeFilterCatalog.ForAspect(options, aspect);
+        Assert.Equal("3-wide-11520x2185", SizeFilterCatalog.MatchSelection(sized, bottom)?.Id);
+    }
+
+    [Fact]
     public void A_monitor_a_hundred_pixels_away_is_not_part_of_the_span()
     {
         var monitors = Desk();

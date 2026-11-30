@@ -58,7 +58,7 @@
         "type": "stage",
         "id": "done"
       },
-      "index": 20,
+      "index": 40,
       "summary": "Let change up the interaction model for this... dragging a picture to a monitor should still work, but we should also be able to select a monitor by clicking it and select a range by either mouse-down on a monitor and drag to another or ctrl or shift clicking monitors. Selects should always be all contiguous monitors, so no selecting the far left and far right in a 3 monitor spread - doing so selects all 3. Once selected any picture drop spans the selection. So the workflow to span a wallpaper across my bottom 3 would be to drag-click the bottom three, see that they are highlighted and then drag a spanned picture from the bottom up.",
       "tags": [],
       "isArchived": false
@@ -71,7 +71,7 @@
         "type": "stage",
         "id": "done"
       },
-      "index": 10,
+      "index": 30,
       "summary": "Add a dropdown to the top of the found picture tiles. It should have \u0022Any\u0022 and then an entry for all the popular screen resolutions. It should include entries for spanning resolutions relevant to the current monitor setup (so I\u0027d see entries for 2-monitor spans veritically and horizontally and 3 monitor-spans horizontally). Each entry corresponds to a range of resolutions and changing the dropdown filters the list to pictures in that range. The setting on the filter should be persisted between sessions.",
       "tags": [],
       "backingDoc": "docs/dodalu/cards/00002.md",
@@ -83,9 +83,9 @@
       "kind": "card",
       "parent": {
         "type": "stage",
-        "id": "to-do"
+        "id": "done"
       },
-      "index": 10,
+      "index": 20,
       "tags": [],
       "isArchived": false
     },
@@ -95,9 +95,9 @@
       "kind": "card",
       "parent": {
         "type": "stage",
-        "id": "to-do"
+        "id": "done"
       },
-      "index": 20,
+      "index": 10,
       "tags": [],
       "isArchived": false
     },
@@ -109,7 +109,7 @@
         "type": "stage",
         "id": "done"
       },
-      "index": 30,
+      "index": 50,
       "summary": "v1 only updates the desktop background. Also set the GNOME lock screen so the same spanned image shows there.",
       "tags": [
         "grok"
@@ -169,7 +169,7 @@
         "type": "stage",
         "id": "done"
       },
-      "index": 40,
+      "index": 60,
       "summary": "Change the interaction model again. The user should select one or more monitors as we\u0027ve established and then any picture they select fills the selected monitors - no drag and drop needed. If the user does mouse down on a pic and drag it to a monitor, it should set it on the span if the drop monitor is part of the selection, or just change that monitor if it is not - without resetting the selection. Also, add an auto-apply toggle by the apply button such that when a change is made there is like a 500ms debounce before the new selection is applied to the desktop",
       "tags": [],
       "isArchived": false

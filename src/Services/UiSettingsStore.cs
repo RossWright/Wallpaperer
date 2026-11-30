@@ -17,15 +17,20 @@ public sealed class UiSettingsStore
         IReadOnlyList<string>? hiddenImages = null,
         IReadOnlyList<string>? hiddenFolders = null,
         IReadOnlyList<string>? shownImages = null,
-        string? aspectFilterId = null)
+        string? aspectFilterId = null,
+        MonitorDiscovery monitorDiscovery = MonitorDiscovery.Mutter,
+        bool hideDuplicateImages = false)
     {
         _path = path;
         SizeFilterId = sizeFilterId;
         AspectFilterId = aspectFilterId;
         AutoApply = autoApply;
+        MonitorDiscovery = monitorDiscovery;
+        HideDuplicateImages = hideDuplicateImages;
         Pins = pins?.ToList() ?? [];
         HiddenImages = hiddenImages?.ToList() ?? [];
         HiddenFolders = hiddenFolders?.ToList() ?? [];
+        PictureLibraryOrganization.RemoveNestedHiddenFolders(HiddenFolders);
         ShownImages = shownImages?.ToList() ?? [];
     }
 
@@ -34,6 +39,10 @@ public sealed class UiSettingsStore
     public string? AspectFilterId { get; set; }
 
     public bool AutoApply { get; set; }
+
+    public MonitorDiscovery MonitorDiscovery { get; set; }
+
+    public bool HideDuplicateImages { get; set; }
 
     public List<LibraryPin> Pins { get; }
 
@@ -65,7 +74,9 @@ public sealed class UiSettingsStore
                 file?.HiddenImages,
                 file?.HiddenFolders,
                 file?.ShownImages,
-                file?.AspectFilterId);
+                file?.AspectFilterId,
+                MonitorDiscoveryNames.Parse(file?.MonitorDiscovery),
+                file?.HideDuplicateImages ?? false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -82,7 +93,16 @@ public sealed class UiSettingsStore
                 Directory.CreateDirectory(directory);
 
             var json = JsonSerializer.Serialize(
-                new SettingsFile(SizeFilterId, AutoApply, Pins, HiddenImages, HiddenFolders, ShownImages, AspectFilterId),
+                new SettingsFile(
+                    SizeFilterId,
+                    AutoApply,
+                    Pins,
+                    HiddenImages,
+                    HiddenFolders,
+                    ShownImages,
+                    AspectFilterId,
+                    MonitorDiscoveryNames.Format(MonitorDiscovery),
+                    HideDuplicateImages),
                 JsonOptions);
             File.WriteAllText(_path, json);
         }
@@ -99,5 +119,7 @@ public sealed class UiSettingsStore
         [property: JsonPropertyName("hiddenImages")] List<string>? HiddenImages = null,
         [property: JsonPropertyName("hiddenFolders")] List<string>? HiddenFolders = null,
         [property: JsonPropertyName("shownImages")] List<string>? ShownImages = null,
-        [property: JsonPropertyName("aspectFilterId")] string? AspectFilterId = null);
+        [property: JsonPropertyName("aspectFilterId")] string? AspectFilterId = null,
+        [property: JsonPropertyName("monitorDiscovery")] string? MonitorDiscovery = null,
+        [property: JsonPropertyName("hideDuplicateImages")] bool HideDuplicateImages = false);
 }

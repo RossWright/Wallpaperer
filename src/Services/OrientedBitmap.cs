@@ -8,9 +8,38 @@ internal static class OrientedBitmap
     {
         try
         {
-            using var codec = SKCodec.Create(path);
+            using var stream = File.OpenRead(path);
+            return Decode(stream, maxEdge);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    public static SKBitmap? Decode(byte[] encoded, int? maxEdge)
+    {
+        try
+        {
+            using var stream = new MemoryStream(encoded, writable: false);
+            return Decode(stream, maxEdge);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    public static SKBitmap? Decode(Stream stream, int? maxEdge)
+    {
+        try
+        {
+            using var codec = SKCodec.Create(stream);
             if (codec is null)
-                return null;
+            {
+                stream.Position = 0;
+                return SKBitmap.Decode(stream);
+            }
 
             var origin = codec.EncodedOrigin;
             SKBitmap? bitmap = null;
@@ -27,7 +56,12 @@ internal static class OrientedBitmap
                 bitmap = SKBitmap.Decode(codec, info);
             }
 
-            bitmap ??= SKBitmap.Decode(path);
+            if (bitmap is null)
+            {
+                stream.Position = 0;
+                bitmap = SKBitmap.Decode(stream);
+            }
+
             if (bitmap is null)
                 return null;
 

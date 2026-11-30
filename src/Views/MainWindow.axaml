@@ -13,16 +13,47 @@
         MinHeight="640"
         WindowStartupLocation="CenterScreen">
   <Grid RowDefinitions="Auto,*,Auto">
-    <Border Grid.Row="0"
-            Height="368"
-            Margin="20,16,20,8"
-            CornerRadius="12"
-            Background="#14161B"
-            BorderBrush="#3A4150"
-            BorderThickness="1"
-            ClipToBounds="True">
-      <controls:MonitorArrangement/>
-    </Border>
+    <Grid Grid.Row="0" Height="368" Margin="20,16,20,8">
+      <Border CornerRadius="12"
+              Background="#14161B"
+              BorderBrush="#3A4150"
+              BorderThickness="1"
+              ClipToBounds="True">
+        <controls:MonitorArrangement/>
+      </Border>
+      <Button Width="36"
+              Height="36"
+              Margin="8"
+              Padding="0"
+              HorizontalAlignment="Left"
+              VerticalAlignment="Top"
+              HorizontalContentAlignment="Center"
+              VerticalContentAlignment="Center"
+              Background="#E614161B"
+              BorderBrush="#8A93A3"
+              BorderThickness="1"
+              CornerRadius="18"
+              Cursor="Help">
+        <TextBlock Text="?"
+                   FontSize="18"
+                   FontWeight="SemiBold"
+                   Foreground="{Binding $parent[Button].Foreground}"
+                   HorizontalAlignment="Center"
+                   VerticalAlignment="Center"
+                   Margin="0,-1,0,0"/>
+        <Button.Flyout>
+          <Flyout Placement="BottomEdgeAlignedLeft">
+            <StackPanel Spacing="8" MaxWidth="420" Margin="12">
+              <TextBlock FontSize="16" TextWrapping="Wrap" Text="Click a screen to select it."/>
+              <TextBlock FontSize="16" TextWrapping="Wrap" Text="Click and drag to select a span of screens."/>
+              <TextBlock FontSize="16" TextWrapping="Wrap" Text="Hold Ctrl or Shift and click to select a span."/>
+              <TextBlock FontSize="16" TextWrapping="Wrap" Text="Then click an image below to set the wallpaper."/>
+              <TextBlock FontSize="16" TextWrapping="Wrap" Text="You can also drag an image from Files."/>
+            </StackPanel>
+          </Flyout>
+        </Button.Flyout>
+      </Button>
+    </Grid>
 
     <Border Grid.Row="1"
             Margin="20,0,20,8"
@@ -31,41 +62,8 @@
             BorderBrush="#66808080"
             Padding="8">
       <Grid RowDefinitions="Auto,*">
-        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,8">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
           <StackPanel Orientation="Horizontal" Spacing="8">
-          <Button Width="36"
-                  Height="36"
-                  Padding="0"
-                  VerticalAlignment="Center"
-                  Background="Transparent"
-                  BorderBrush="#8A93A3"
-                  BorderThickness="1"
-                  CornerRadius="18"
-                  Cursor="Help">
-            <Grid Width="18" Height="18">
-              <Ellipse Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.4"/>
-              <TextBlock Text="i"
-                         FontSize="13"
-                         FontStyle="Italic"
-                         FontWeight="SemiBold"
-                         Foreground="{Binding $parent[Button].Foreground}"
-                         HorizontalAlignment="Center"
-                         VerticalAlignment="Center"
-                         Margin="0,0,0,1"/>
-            </Grid>
-            <Button.Flyout>
-              <Flyout Placement="BottomEdgeAlignedLeft">
-                <StackPanel Spacing="8" MaxWidth="440" Margin="12">
-                  <TextBlock FontSize="16" Text="Click a screen to select it."/>
-                  <TextBlock FontSize="16" Text="Click and drag to select a span of screens."/>
-                  <TextBlock FontSize="16" Text="Hold Ctrl or Shift and click to select a span."/>
-                  <TextBlock FontSize="16" Text="Then click an image below to set the wallpaper."/>
-                  <TextBlock FontSize="16" Text="You can also drag an image from Files onto a screen."/>
-                  <TextBlock FontSize="16" Text="Preview hides every window until you press a key or click."/>
-                </StackPanel>
-              </Flyout>
-            </Button.Flyout>
-          </Button>
           <ComboBox ItemsSource="{Binding AspectFilters}"
                     SelectedItem="{Binding SelectedAspectFilter, Mode=TwoWay}"
                     MinWidth="140"
@@ -88,37 +86,30 @@
               </DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
-          <Button Command="{Binding RefreshPicturesCommand}"
-                  Width="36"
-                  Height="36"
-                  Padding="7"
-                  VerticalAlignment="Center"
-                  ToolTip.Tip="Scan the home folder for pictures again">
-            <Path Stretch="Uniform"
-                  Fill="{Binding $parent[Button].Foreground}"
-                  Data="M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4.01,7.58 4.01,12 C4.01,16.42 7.57,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.83,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z"/>
-          </Button>
           </StackPanel>
-          <StackPanel Grid.Column="2"
+          <StackPanel Grid.Column="1"
                       Orientation="Horizontal"
                       Spacing="12"
                       VerticalAlignment="Center">
-            <Button Content="Preview"
-                    Command="{Binding PreviewCommand}"
-                    MinWidth="96"
+            <Button Command="{Binding ApplyCommand}"
+                    IsVisible="{Binding !AutoApply}"
+                    Width="36"
                     Height="36"
+                    Padding="0"
                     VerticalAlignment="Center"
                     HorizontalContentAlignment="Center"
                     VerticalContentAlignment="Center"
-                    ToolTip.Tip="Hide every window so you can see the wallpaper. Press a key or click to bring the windows back."/>
-            <Button Content="Apply"
-                    Command="{Binding ApplyCommand}"
-                    IsVisible="{Binding !AutoApply}"
-                    MinWidth="96"
-                    Height="36"
-                    VerticalAlignment="Center"
-                    HorizontalContentAlignment="Center"
-                    VerticalContentAlignment="Center"/>
+                    Background="Transparent"
+                    BorderBrush="#8A93A3"
+                    BorderThickness="1"
+                    CornerRadius="18"
+                    ToolTip.Tip="Apply the wallpaper">
+              <Viewbox Width="16" Height="16">
+                <Path Stretch="Uniform"
+                      Fill="{Binding $parent[Button].Foreground}"
+                      Data="M9,16.17 L4.83,12 L3.41,13.41 L9,19 L21,7 L19.59,5.59 Z"/>
+              </Viewbox>
+            </Button>
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <TextBlock Text="Auto-apply" VerticalAlignment="Center"/>
               <ToggleSwitch IsChecked="{Binding AutoApply, Mode=TwoWay}"
@@ -127,6 +118,24 @@
                             VerticalAlignment="Center"
                             ToolTip.Tip="Apply the wallpaper you are editing about half a second after each change"/>
             </StackPanel>
+            <Button Command="{Binding PreviewCommand}"
+                    Width="36"
+                    Height="36"
+                    Padding="0"
+                    VerticalAlignment="Center"
+                    HorizontalContentAlignment="Center"
+                    VerticalContentAlignment="Center"
+                    Background="Transparent"
+                    BorderBrush="#8A93A3"
+                    BorderThickness="1"
+                    CornerRadius="18"
+                    ToolTip.Tip="Hide all my windows">
+              <Viewbox Width="18" Height="18">
+                <Path Stretch="Uniform"
+                      Fill="{Binding $parent[Button].Foreground}"
+                      Data="M12,4.5 C7,4.5 2.73,7.61 1,12 C2.73,16.39 7,19.5 12,19.5 C17,19.5 21.27,16.39 23,12 C21.27,7.61 17,4.5 12,4.5 Z M12,17 C9.24,17 7,14.76 7,12 C7,9.24 9.24,7 12,7 C14.76,7 17,9.24 17,12 C17,14.76 14.76,17 12,17 Z M12,9 C10.34,9 9,10.34 9,12 C9,13.66 10.34,15 12,15 C13.66,15 15,13.66 15,12 C15,10.34 13.66,9 12,9 Z"/>
+              </Viewbox>
+            </Button>
           </StackPanel>
         </Grid>
         <controls:PictureGallery Grid.Row="1"/>
@@ -134,20 +143,65 @@
     </Border>
 
     <Grid Grid.Row="2" Margin="20,4,20,14" ColumnDefinitions="*,Auto">
-      <StackPanel Spacing="2" VerticalAlignment="Center">
-        <TextBlock Text="{Binding Status}" TextWrapping="Wrap"/>
+      <Panel Margin="0,0,16,0" VerticalAlignment="Center">
+        <TextBlock Text="{Binding Status}"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis"
+                   IsVisible="{Binding HasStatus}"/>
         <TextBlock Text="{Binding LayoutWarning}"
-                   TextWrapping="Wrap"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis"
                    Foreground="#E0A040"
-                   IsVisible="{Binding HasLayoutWarning}"/>
+                   IsVisible="{Binding ShowLayoutWarning}"/>
+      </Panel>
+      <StackPanel Grid.Column="1"
+                  Orientation="Horizontal"
+                  Spacing="16"
+                  HorizontalAlignment="Right"
+                  VerticalAlignment="Center">
+        <TextBlock Text="{Binding ImageCount}" VerticalAlignment="Center">
+          <ToolTip.Tip>
+            <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto,Auto" MinWidth="168">
+              <TextBlock Grid.Row="0" Text="Found" Margin="0,0,16,2"/>
+              <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ImagesFound}" HorizontalAlignment="Right"/>
+              <TextBlock Grid.Row="1" Text="Hidden" Margin="0,0,16,2"/>
+              <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ImagesHidden}" HorizontalAlignment="Right"/>
+              <TextBlock Grid.Row="2" Text="Duplicates" Margin="0,0,16,0"/>
+              <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ImagesDuplicates}" HorizontalAlignment="Right"/>
+            </Grid>
+          </ToolTip.Tip>
+        </TextBlock>
+        <Button Width="36"
+                Height="36"
+                Padding="0"
+                VerticalAlignment="Center"
+                HorizontalContentAlignment="Center"
+                VerticalContentAlignment="Center"
+                Background="Transparent"
+                BorderBrush="#8A93A3"
+                BorderThickness="1"
+                CornerRadius="18"
+                ToolTip.Tip="Library">
+          <Viewbox Width="16" Height="16">
+            <Path Stretch="Uniform"
+                  Fill="{Binding $parent[Button].Foreground}"
+                  Data="M19.43,12.98 C19.47,12.66 19.5,12.34 19.5,12 C19.5,11.66 19.47,11.34 19.43,11.02 L21.54,9.37 C21.73,9.22 21.78,8.95 21.66,8.73 L19.66,5.27 C19.54,5.05 19.27,4.97 19.05,5.05 L16.56,6.05 C16.04,5.65 15.48,5.32 14.87,5.07 L14.49,2.42 C14.46,2.18 14.25,2 14,2 L10,2 C9.75,2 9.54,2.18 9.51,2.42 L9.13,5.07 C8.52,5.32 7.96,5.66 7.44,6.05 L4.95,5.05 C4.72,4.96 4.46,5.05 4.34,5.27 L2.34,8.73 C2.21,8.95 2.27,9.22 2.46,9.37 L4.57,11.02 C4.53,11.34 4.5,11.67 4.5,12 C4.5,12.33 4.53,12.66 4.57,12.98 L2.46,14.63 C2.27,14.78 2.21,15.05 2.34,15.27 L4.34,18.73 C4.46,18.95 4.72,19.03 4.95,18.95 L7.44,17.94 C7.96,18.34 8.52,18.68 9.13,18.93 L9.51,21.58 C9.54,21.82 9.75,22 10,22 L14,22 C14.25,22 14.46,21.82 14.49,21.58 L14.87,18.93 C15.48,18.68 16.04,18.34 16.56,17.94 L19.05,18.95 C19.28,19.04 19.54,18.95 19.66,18.73 L21.66,15.27 C21.78,15.05 21.73,14.78 21.54,14.63 L19.43,12.98 Z M12,15.5 C10.07,15.5 8.5,13.93 8.5,12 C8.5,10.07 10.07,8.5 12,8.5 C13.93,8.5 15.5,10.07 15.5,12 C15.5,13.93 13.93,15.5 12,15.5 Z"/>
+          </Viewbox>
+          <Button.Flyout>
+            <MenuFlyout Placement="TopEdgeAlignedRight">
+              <MenuItem Header="Rescan" Command="{Binding RefreshPicturesCommand}"/>
+              <MenuItem Header="Show Hidden Images"
+                        IsVisible="{Binding ShowHiddenLink}"
+                        Click="OnShowHiddenClick"/>
+              <MenuItem Header="Hide Hidden Images"
+                        IsVisible="{Binding HideHiddenLink}"
+                        Click="OnHideHiddenClick"/>
+              <MenuItem Header="Manage Hidden Folders" Click="OnIgnoredFoldersClick"/>
+              <MenuItem Header="{Binding DuplicateImagesLabel}" Click="OnToggleDuplicatesClick"/>
+            </MenuFlyout>
+          </Button.Flyout>
+        </Button>
       </StackPanel>
-      <Button Grid.Column="1"
-              Content="{Binding UpdateButtonLabel}"
-              Command="{Binding UpdateCommand}"
-              IsVisible="{Binding UpdateAvailable}"
-              Margin="16,0,0,0"
-              Padding="12,6"
-              VerticalAlignment="Center"/>
     </Grid>
   </Grid>
 </Window>

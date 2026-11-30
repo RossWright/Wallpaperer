@@ -20,6 +20,7 @@ public partial class MainWindowViewModel : ObservableObject
     private readonly ICurrentWallpaperSource _wallpapers;
     private readonly IUpdateCheck _updates;
     private readonly IDesktopPreview _preview;
+    private readonly PictureCatalogStore? _pictureCatalog;
     private readonly string _wallpaperDirectory;
     private CancellationTokenSource? _previewCancellation;
     private CancellationTokenSource? _scanCancellation;
@@ -48,12 +49,18 @@ public partial class MainWindowViewModel : ObservableObject
     private uint _backgroundColor = 0xFF000000;
     private bool _openingFilterChosen;
     private bool _refreshingCounts;
+    private bool _restoringSizeFilter;
     private bool _countsStale = true;
     private int _scanGeneration;
+    private int _backgroundJobs;
+    private int _identitySavePending;
     private readonly DebouncedAction _autoApply = new(TimeSpan.FromMilliseconds(500));
+    private readonly DebouncedAction _hashSave = new(TimeSpan.FromSeconds(1));
+    private bool _hashesDirty;
     private bool _shownCurrentWallpaper;
     private bool _showingCurrentWallpaper;
     private bool _showHidden;
+    private string? _showHiddenFor;
     private IReadOnlyList<PictureItemViewModel> _allPictures = [];
 
     public MainWindowViewModel(
@@ -64,7 +71,8 @@ public partial class MainWindowViewModel : ObservableObject
         ICurrentWallpaperSource wallpapers,
         IUpdateCheck? updates = null,
         string? wallpaperDirectory = null,
-        IDesktopPreview? preview = null)
+        IDesktopPreview? preview = null,
+        PictureCatalogStore? pictureCatalog = null)
     {
         _monitors = monitors;
         _applier = applier;
@@ -73,6 +81,7 @@ public partial class MainWindowViewModel : ObservableObject
         _wallpapers = wallpapers;
         _updates = updates ?? NoUpdateCheck.Instance;
         _preview = preview ?? new UnavailableDesktopPreview();
+        _pictureCatalog = pictureCatalog;
         _wallpaperDirectory = wallpaperDirectory ?? WallpaperComposer.DefaultDirectory();
         _savedFilterId = settings.SizeFilterId;
         _savedAspectId = settings.AspectFilterId;
@@ -94,6 +103,9 @@ public partial class MainWindowViewModel : ObservableObject
     private bool showHiddenLink;
 
     [ObservableProperty]
+    private bool hideHiddenLink;
+
+    [ObservableProperty]
     private IReadOnlyList<AspectFilterOption> aspectFilters = [];
 
     [ObservableProperty]
@@ -110,10 +122,33 @@ public partial class MainWindowViewModel : ObservableObject
     private bool isScanningPictures;
 
     [ObservableProperty]
-    private string status = "Scanning…";
+    private string status = "Scanning";
+
+    [ObservableProperty]
+    private string imageCount = "";
+
+    [ObservableProperty]
+    private string imagesFound = "";
+
+    [ObservableProperty]
+    private string imagesHidden = "";
+
+    [ObservableProperty]
+    private string imagesDuplicates = "";
+
+    public bool HasStatus => !string.IsNullOrWhiteSpace(Status);
+
+    public bool ShowLayoutWarning => HasLayoutWarning && !HasStatus;
+
+    partial void OnStatusChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasStatus));
+        OnPropertyChanged(nameof(ShowLayoutWarning));
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasLayoutWarning))]
+    [NotifyPropertyChangedFor(nameof(ShowLayoutWarning))]
     private string? layoutWarning;
 
     public bool HasLayoutWarning => !string.IsNullOrWhiteSpace(LayoutWarning);
@@ -151,9 +186,18 @@ public partial class MainWindowViewModel : ObservableObject
     public async Task StartAsync(Screens screens)
     {
         _scanCancellation = new CancellationTokenSource();
-        _ = CheckForUpdateAsync();
-        await ReloadMonitorsAsync(screens);
-        await ScanAsync(_scanCancellation.Token);
+        BeginBackgroundWork();
+        try
+        {
+            _ = CheckForUpdateAsync();
+            await ReloadMonitorsAsync(screens);
+            await ShowCachedPicturesAsync();
+            await ScanAsync(_scanCancellation.Token);
+        }
+        finally
+        {
+            EndBackgroundWork();
+        }
     }
 
     public async Task CheckForUpdateAsync()
@@ -182,6 +226,9 @@ public partial class MainWindowViewModel : ObservableObject
     {
         _shuttingDown = true;
         _autoApply.Cancel();
+        _hashSave.Cancel();
+        if (_hashesDirty)
+            SavePictureCatalog();
         _previewCancellation?.Cancel();
         if (IsPreviewing)
             _ = _preview.RestoreAsync();
@@ -256,6 +303,18 @@ public partial class MainWindowViewModel : ObservableObject
         ApplySelection(MonitorSelection.Fill(Devices(), [fromConnector, toConnector]));
     }
 
+    public void SelectConnectors(IReadOnlyList<string> connectors)
+    {
+        if (connectors.Count == 0)
+        {
+            ClearSelection();
+            return;
+        }
+
+        _selectionAnchor = connectors[0];
+        ApplySelection(connectors);
+    }
+
     public Task AssignSelectionAsync(string path)
     {
         var selected = Monitors.Where(item => item.IsSelected).ToList();
@@ -319,7 +378,7 @@ public partial class MainWindowViewModel : ObservableObject
             var underlay = fromReplay ? _replayUnder : (_composed is not null && SameComposedBase() ? _composed : null);
             var lastToken = _lastPaintToken;
             var directory = _wallpaperDirectory;
-            (SKBitmap Bitmap, string Path, SKBitmap? Under)? pending = null;
+            (SKBitmap Bitmap, WallpaperHistory.WallpaperCommit Saved, SKBitmap? Under)? pending = null;
 
             try
             {
@@ -345,7 +404,7 @@ public partial class MainWindowViewModel : ObservableObject
                         }
 
                         cancellation.ThrowIfCancellationRequested();
-                        return (bitmap, WallpaperComposer.SaveJpeg(bitmap, directory), replayUnder);
+                        return (bitmap, WallpaperHistory.Prepare(bitmap, directory), replayUnder);
                     }
                     catch
                     {
@@ -357,7 +416,9 @@ public partial class MainWindowViewModel : ObservableObject
 
                 IsSettingWallpaper = true;
                 Status = "Setting wallpaper…";
-                await _applier.ApplyAsync(pending.Value.Path, CancellationToken.None);
+                await _applier.ApplyAsync(pending.Value.Saved.Path, CancellationToken.None);
+                WallpaperHistory.Commit(pending.Value.Saved.Replace);
+                AdoptSavedWallpaper(pending.Value.Saved);
                 cancellation.ThrowIfCancellationRequested();
                 var lastPaint = baked.LastOrDefault(item => item.Token == lastToken);
                 if (pending.Value.Under is not null && lastPaint is not null)
@@ -367,11 +428,11 @@ public partial class MainWindowViewModel : ObservableObject
                     _replayUnder = pending.Value.Under;
                     _replay = lastPaint;
                     _replayToken = lastPaint.Token;
-                    pending = (pending.Value.Bitmap, pending.Value.Path, null);
+                    pending = (pending.Value.Bitmap, pending.Value.Saved, null);
                 }
 
                 _composeFromReplay = false;
-                FoldIntoBase(pending.Value.Bitmap, pending.Value.Path, baked);
+                FoldIntoBase(pending.Value.Bitmap, pending.Value.Saved.Path, baked);
                 pending = null;
                 _wallpaperDirty = _edits.Count > 0;
                 Status = $"Applied {_composedPath}";
@@ -479,16 +540,29 @@ public partial class MainWindowViewModel : ObservableObject
     {
         IReadOnlyList<MonitorDevice> devices;
         string? warning = null;
-        try
+        switch (_settings.MonitorDiscovery)
         {
-            devices = await _monitors.LoadAsync(CancellationToken.None);
-        }
-        catch (Exception exception)
-        {
-            Trace.WriteLine("Mutter layout failed: " + exception.Message);
-            devices = screens is null ? [] : AvaloniaMonitorLayoutSource.FromScreens(screens);
-            if (devices.Count > 0)
-                warning = "Monitor layout came from Avalonia and may not match GNOME.";
+            case MonitorDiscovery.Avalonia:
+                devices = screens is null ? [] : AvaloniaMonitorLayoutSource.FromScreens(screens);
+                break;
+            case MonitorDiscovery.MonitorsFile:
+                devices = MonitorsXmlLayout.TryLoad();
+                if (devices.Count == 0)
+                    warning = "Could not read the saved monitor layout.";
+                break;
+            default:
+                try
+                {
+                    devices = await _monitors.LoadAsync(CancellationToken.None);
+                }
+                catch (Exception exception)
+                {
+                    Trace.WriteLine("Mutter layout failed: " + exception.Message);
+                    devices = [];
+                    warning = "Could not read the GNOME monitor layout.";
+                }
+
+                break;
         }
 
         if (generation != _layoutGeneration || _shuttingDown)
@@ -518,6 +592,8 @@ public partial class MainWindowViewModel : ObservableObject
             Monitors.Add(monitor);
 
         var seeds = Monitors.Where(monitor => monitor.IsSelected).Select(monitor => monitor.Device.Connector).ToList();
+        if (seeds.Count == 0)
+            seeds.AddRange(Monitors.Select(monitor => monitor.Device.Connector));
         if (seeds.Count > 0)
             ApplySelection(MonitorSelection.Fill(devices, seeds));
 
@@ -556,20 +632,28 @@ public partial class MainWindowViewModel : ObservableObject
         var generation = Interlocked.Increment(ref _scanGeneration);
         IsScanningPictures = true;
         _scanning = true;
-        Status = "Scanning…";
+        BeginBackgroundWork();
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var found = new List<PictureRecord>();
-        var lastStatus = Stopwatch.StartNew();
         try
         {
             await Task.Run(() =>
             {
+                var previous = new Dictionary<string, PictureRecord>(StringComparer.Ordinal);
+                if (_pictureCatalog is not null)
+                {
+                    foreach (var picture in _pictureCatalog.Load())
+                        previous[picture.Path] = picture;
+                }
+
                 foreach (var path in PictureLibrary.Enumerate(home, cancellationToken))
                 {
-                    DateTime written;
+                    FileInfo info;
                     try
                     {
-                        written = File.GetLastWriteTimeUtc(path);
+                        info = new FileInfo(path);
+                        if (!info.Exists)
+                            continue;
                     }
                     catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                     {
@@ -577,40 +661,41 @@ public partial class MainWindowViewModel : ObservableObject
                     }
 
                     var pixels = ImageDimensions.TryRead(path);
-                    found.Add(new PictureRecord(path, written, pixels?.Width, pixels?.Height));
-                    if (lastStatus.ElapsedMilliseconds < 500)
-                        continue;
-
-                    lastStatus.Restart();
-                    var count = found.Count;
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        if (generation == _scanGeneration && !_shuttingDown && IsScanningPictures)
-                            Status = $"Scanning… {count} images";
-                    });
+                    previous.TryGetValue(path, out var cached);
+                    var hash = ImageHash.Reuse(cached, info.Length, info.LastWriteTimeUtc);
+                    var visual = cached is not null
+                        && cached.Length == info.Length
+                        && cached.LastWriteTimeUtc == info.LastWriteTimeUtc
+                        && !string.IsNullOrEmpty(cached.VisualHash)
+                        ? cached.VisualHash
+                        : null;
+                    found.Add(new PictureRecord(path, info.LastWriteTimeUtc, pixels?.Width, pixels?.Height, info.Length, hash, visual));
                 }
+                found.Sort(static (left, right) => PictureRecord.CompareNewest(left, right));
             }, cancellationToken);
 
             if (generation != _scanGeneration || cancellationToken.IsCancellationRequested)
                 return;
 
-            found.Sort(static (left, right) => PictureRecord.CompareNewest(left, right));
-            var catalog = found.Select(record => new PictureItemViewModel(record)).ToArray();
+            await Dispatcher.UIThread.InvokeAsync(() => KeepHashesLearnedWhileScanning(found));
+
+            List<PictureRecord> merged = found;
+            await Task.Run(() =>
+            {
+                merged = WallpaperHistory.Include(found, _wallpaperDirectory);
+                _pictureCatalog?.Save(merged);
+                _thumbnails.DeleteExcept(merged, ThumbnailCache.MaxEdge);
+            }, cancellationToken);
+
+            if (generation != _scanGeneration || cancellationToken.IsCancellationRequested)
+                return;
+
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (generation != _scanGeneration || _shuttingDown)
                     return;
 
-                foreach (var picture in _allPictures)
-                    picture.ReleaseThumbnail();
-
-                _allPictures = catalog;
-                UpdateThumbnailEmphasis();
-                _countsStale = true;
-                _scanning = false;
-                _hasPublished = true;
-                IsScanningPictures = false;
-                ApplyFilter();
+                PublishPictures(merged);
             });
         }
         catch (OperationCanceledException)
@@ -626,6 +711,175 @@ public partial class MainWindowViewModel : ObservableObject
                 Status = exception.Message;
             }
         }
+        finally
+        {
+            EndBackgroundWork();
+        }
+    }
+
+    private void BeginBackgroundWork()
+    {
+        if (Interlocked.Increment(ref _backgroundJobs) == 1)
+            ShowScanningStatus();
+    }
+
+    private void EndBackgroundWork()
+    {
+        var remaining = Interlocked.Decrement(ref _backgroundJobs);
+        if (remaining < 0)
+        {
+            Interlocked.Exchange(ref _backgroundJobs, 0);
+            remaining = 0;
+        }
+
+        if (remaining == 0)
+            ClearScanningStatus();
+    }
+
+    private void ShowScanningStatus()
+    {
+        void Apply()
+        {
+            if (_backgroundJobs > 0)
+                Status = "Scanning";
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+            Apply();
+        else
+            Dispatcher.UIThread.Post(Apply);
+    }
+
+    private void ClearScanningStatus()
+    {
+        void Apply()
+        {
+            if (_backgroundJobs == 0 && Status == "Scanning")
+                Status = "";
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+            Apply();
+        else
+            Dispatcher.UIThread.Post(Apply);
+    }
+
+    private async Task ShowCachedPicturesAsync()
+    {
+        if (_pictureCatalog is null || _shuttingDown)
+            return;
+
+        var directory = _wallpaperDirectory;
+        var merged = await Task.Run(() => WallpaperHistory.Include(_pictureCatalog.Load(), directory));
+        if (merged.Count == 0 || _shuttingDown)
+            return;
+
+        PublishPictures(merged);
+    }
+
+    public void RememberPictureIdentity(PictureItemViewModel picture, string? contentHash, string? visualHash)
+    {
+        if (_shuttingDown)
+            return;
+
+        var next = picture.Record;
+        if (!string.IsNullOrEmpty(contentHash) && next.ContentHash != contentHash)
+            next = next with { ContentHash = contentHash };
+        if (!string.IsNullOrEmpty(visualHash) && next.VisualHash != visualHash)
+            next = next with { VisualHash = visualHash };
+        if (ReferenceEquals(next, picture.Record))
+            return;
+
+        var listed = false;
+        foreach (var item in _allPictures)
+        {
+            if (!ReferenceEquals(item, picture))
+                continue;
+            listed = true;
+            break;
+        }
+
+        if (!listed)
+            return;
+
+        picture.ReplaceRecord(next);
+        _hashesDirty = true;
+        if (Interlocked.Exchange(ref _identitySavePending, 1) == 0)
+            BeginBackgroundWork();
+        _hashSave.Schedule(FinishIdentitySaveAsync);
+    }
+
+    private async Task FinishIdentitySaveAsync()
+    {
+        try
+        {
+            await SaveHashesAsync();
+        }
+        finally
+        {
+            if (Interlocked.Exchange(ref _identitySavePending, 0) == 1)
+                EndBackgroundWork();
+        }
+    }
+
+    private Task SaveHashesAsync() =>
+        Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (_shuttingDown)
+                return;
+
+            SavePictureCatalog();
+            ApplyFilter();
+        }).GetTask();
+
+    private void SavePictureCatalog()
+    {
+        if (_pictureCatalog is null)
+            return;
+
+        _pictureCatalog.Save(_allPictures.Select(item => item.Record).ToArray());
+        _hashesDirty = false;
+    }
+
+    private void KeepHashesLearnedWhileScanning(List<PictureRecord> found)
+    {
+        var learned = new Dictionary<string, PictureRecord>(StringComparer.Ordinal);
+        foreach (var picture in _allPictures)
+        {
+            if (!string.IsNullOrEmpty(picture.Record.ContentHash) || !string.IsNullOrEmpty(picture.Record.VisualHash))
+                learned[picture.Path] = picture.Record;
+        }
+
+        for (var index = 0; index < found.Count; index++)
+        {
+            var picture = found[index];
+            if (!learned.TryGetValue(picture.Path, out var previous)
+                || previous.Length != picture.Length
+                || previous.LastWriteTimeUtc != picture.LastWriteTimeUtc)
+                continue;
+
+            var content = string.IsNullOrEmpty(picture.ContentHash) ? previous.ContentHash : picture.ContentHash;
+            var visual = string.IsNullOrEmpty(picture.VisualHash) ? previous.VisualHash : picture.VisualHash;
+            if (content == picture.ContentHash && visual == picture.VisualHash)
+                continue;
+
+            found[index] = picture with { ContentHash = content, VisualHash = visual };
+        }
+    }
+
+    private void PublishPictures(IReadOnlyList<PictureRecord> records)
+    {
+        var catalog = records.Select(record => new PictureItemViewModel(record)).ToArray();
+        foreach (var picture in _allPictures)
+            picture.ReleaseThumbnail();
+
+        _allPictures = catalog;
+        UpdateThumbnailEmphasis();
+        _countsStale = true;
+        _scanning = false;
+        _hasPublished = true;
+        IsScanningPictures = false;
+        ApplyFilter();
     }
 
     private void RefreshSizeFilters()
@@ -679,32 +933,35 @@ public partial class MainWindowViewModel : ObservableObject
         _savedAspectId = value.Id;
         _settings.AspectFilterId = value.Id;
         _settings.Save();
-        ApplyAspect(value, SelectedSizeFilter?.Id);
+        ApplyAspect(value);
     }
 
-    private void ApplyAspect(AspectFilterOption aspect, string? resolutionId)
+    private void ApplyAspect(AspectFilterOption aspect)
     {
         var resolutions = SizeFilterCatalog.ForAspect(_allResolutions, aspect);
-        var selected = resolutions.FirstOrDefault(option => option.Id == resolutionId)
-            ?? resolutions.FirstOrDefault(option => option.Id == SizeFilterCatalog.AnyId)
-            ?? resolutions[0];
+        var any = resolutions.First(option => option.Id == SizeFilterCatalog.AnyId);
+        _savedFilterId = any.Id;
+        _settings.SizeFilterId = any.Id;
+        _settings.Save();
         _countsStale = true;
         _applyingFilterSelection = true;
         SizeFilters = resolutions;
-        SelectedSizeFilter = selected;
+        SelectedSizeFilter = any;
         _applyingFilterSelection = false;
+        ApplyFilter();
+        var listed = SizeFilters.FirstOrDefault(option => option.Id == SizeFilterCatalog.AnyId);
+        if (listed is not null && !ReferenceEquals(SelectedSizeFilter, listed))
+        {
+            _applyingFilterSelection = true;
+            SelectedSizeFilter = listed;
+            _applyingFilterSelection = false;
+        }
     }
 
     partial void OnSelectedSizeFilterChanged(SizeFilterOption? value)
     {
-        if (_refreshingCounts)
+        if (_refreshingCounts || _restoringSizeFilter)
             return;
-
-        if (_applyingFilterSelection)
-        {
-            ApplyFilter();
-            return;
-        }
 
         if (value is null)
         {
@@ -712,9 +969,24 @@ public partial class MainWindowViewModel : ObservableObject
                 return;
 
             var devices = Monitors.Select(monitor => monitor.Device).ToList();
+            var chosen = Monitors.Where(monitor => monitor.IsSelected).Select(monitor => monitor.Device).ToList();
+            var restore = SizeFilters.FirstOrDefault(option => option.Id == _savedFilterId)
+                ?? SizeFilterCatalog.MatchSelection(SizeFilters, chosen)
+                ?? SizeFilterCatalog.Select(SizeFilters, _savedFilterId, devices);
+            var applying = _applyingFilterSelection;
+            _restoringSizeFilter = true;
             _applyingFilterSelection = true;
-            SelectedSizeFilter = SizeFilterCatalog.Select(SizeFilters, _savedFilterId, devices);
-            _applyingFilterSelection = false;
+            SelectedSizeFilter = restore;
+            _applyingFilterSelection = applying;
+            _restoringSizeFilter = false;
+            if (!applying)
+                ApplyFilter();
+            return;
+        }
+
+        if (_applyingFilterSelection)
+        {
+            ApplyFilter();
             return;
         }
 
@@ -736,14 +1008,14 @@ public partial class MainWindowViewModel : ObservableObject
         NoteLibraryChange(countsChanged: true);
     }
 
-    public void MoveFolderToTop(PictureItemViewModel picture)
+    public void MoveFolderToTop(string folder)
     {
-        PictureLibraryOrganization.MoveFolderToTop(
+        PictureLibraryOrganization.PinFolder(
             _settings.Pins,
             _settings.HiddenImages,
             _settings.HiddenFolders,
             _settings.ShownImages,
-            picture.Path,
+            folder,
             _allPictures.Select(item => item.Path));
         _settings.Save();
         NoteLibraryChange(countsChanged: true);
@@ -751,6 +1023,9 @@ public partial class MainWindowViewModel : ObservableObject
 
     public void HideImage(PictureItemViewModel picture)
     {
+        if (IsSavedWallpaper(picture.Path))
+            return;
+
         PictureLibraryOrganization.HideImage(
             _settings.Pins,
             _settings.HiddenImages,
@@ -762,6 +1037,9 @@ public partial class MainWindowViewModel : ObservableObject
 
     public void HideFolder(string folder)
     {
+        if (IsWallpaperFolder(folder))
+            return;
+
         PictureLibraryOrganization.HideFolder(
             _settings.Pins,
             _settings.HiddenImages,
@@ -791,15 +1069,66 @@ public partial class MainWindowViewModel : ObservableObject
         NoteLibraryChange(countsChanged: true);
     }
 
+    public bool IsSavedWallpaper(string path) => WallpaperHistory.IsSavedWallpaper(path, _wallpaperDirectory);
+
     public bool IsPictureHidden(string path) =>
-        PictureLibraryOrganization.IsHidden(path, _settings.HiddenImages, _settings.HiddenFolders, _settings.ShownImages);
+        !IsSavedWallpaper(path)
+        && PictureLibraryOrganization.IsHidden(path, _settings.HiddenImages, _settings.HiddenFolders, _settings.ShownImages);
+
+    private bool IsLibraryHidden(PictureVisibility visibility, string path) =>
+        !IsSavedWallpaper(path) && visibility.IsHidden(path);
+
+    private bool IsWallpaperFolder(string folder)
+    {
+        try
+        {
+            return string.Equals(
+                PictureLibraryOrganization.Normalize(folder),
+                PictureLibraryOrganization.Normalize(_wallpaperDirectory),
+                StringComparison.Ordinal);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
 
     public IReadOnlyList<string> HiddenFoldersCovering(string path) =>
         PictureLibraryOrganization.HiddenAncestors(path, _settings.HiddenFolders);
 
+    public IReadOnlyList<IgnoredFolder> IgnoredFolders() =>
+        _settings.HiddenFolders
+            .Select(folder => new IgnoredFolder(
+                folder,
+                PictureLibraryOrganization.DisplayFolder(folder),
+                _allPictures.Count(picture =>
+                    PictureLibraryOrganization.IsCoveredByHiddenFolder(picture.Path, [folder])
+                    && IsPictureHidden(picture.Path))))
+            .OrderBy(folder => folder.Label, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
     public void ShowHiddenImages()
     {
         _showHidden = true;
+        _showHiddenFor = FilterKey();
+        ApplyFilter();
+    }
+
+    public void HideHiddenImages()
+    {
+        _showHidden = false;
+        _showHiddenFor = null;
+        ApplyFilter();
+    }
+
+    public string DuplicateImagesLabel =>
+        _settings.HideDuplicateImages ? "Show Duplicate Images" : "Hide Duplicate Images";
+
+    public void ToggleDuplicateImages()
+    {
+        _settings.HideDuplicateImages = !_settings.HideDuplicateImages;
+        _settings.Save();
+        OnPropertyChanged(nameof(DuplicateImagesLabel));
         ApplyFilter();
     }
 
@@ -812,23 +1141,42 @@ public partial class MainWindowViewModel : ObservableObject
 
     private void ApplyFilter()
     {
+        var visibility = new PictureVisibility(_settings.HiddenImages, _settings.HiddenFolders, _settings.ShownImages);
+        foreach (var picture in _allPictures)
+            picture.IsHidden = IsLibraryHidden(visibility, picture.Path);
+
         var aspect = SelectedAspectFilter;
         var filter = SelectedSizeFilter;
+        var filterKey = FilterKey();
+        if (_showHidden && _showHiddenFor != filterKey)
+        {
+            _showHidden = false;
+            _showHiddenFor = null;
+        }
+
         var filtered = _allPictures.Where(picture =>
             (aspect is null || aspect.Matches(picture.Record.PixelWidth, picture.Record.PixelHeight))
             && (filter is null || filter.Matches(picture.Record.PixelWidth, picture.Record.PixelHeight))).ToArray();
         var byPath = filtered.ToDictionary(picture => PictureLibraryOrganization.Normalize(picture.Path));
+        var savedWallpapers = byPath.Keys
+            .Where(path => WallpaperHistory.IsSavedWallpaper(path, _wallpaperDirectory))
+            .ToHashSet(StringComparer.Ordinal);
         var arranged = PictureLibraryOrganization.Arrange(
             filtered.Select(picture => picture.Path).ToArray(),
             _settings.Pins,
             _settings.HiddenImages,
             _settings.HiddenFolders,
             _settings.ShownImages,
-            _showHidden);
-        var next = arranged.Paths.Select(path => byPath[PictureLibraryOrganization.Normalize(path)]).ToArray();
+            _showHidden,
+            savedWallpapers);
+        var visiblePaths = VisibleAfterDuplicates(arranged.Paths, byPath);
+        var next = visiblePaths.Select(path => byPath[PictureLibraryOrganization.Normalize(path)]).ToArray();
         var showHiddenLink = !_showHidden && arranged.HiddenCount > 0;
+        var hideHiddenLink = _showHidden && arranged.HiddenCount > 0;
         if (ShowHiddenLink != showHiddenLink)
             ShowHiddenLink = showHiddenLink;
+        if (HideHiddenLink != hideHiddenLink)
+            HideHiddenLink = hideHiddenLink;
         if (!SamePictures(Pictures, next))
             Pictures = next;
 
@@ -837,25 +1185,131 @@ public partial class MainWindowViewModel : ObservableObject
         if (!_hasPublished || _scanning)
             return;
 
-        Status = LibraryStatus();
+        PublishLibraryStatus();
+        if (_backgroundJobs == 0 && Status == "Scanning")
+            Status = "";
     }
 
-    private string LibraryStatus()
-    {
-        if (_allPictures.Count == 0)
-            return "No images found under the home folder.";
+    private string FilterKey() => $"{SelectedAspectFilter?.Id}|{SelectedSizeFilter?.Id}";
 
+    private void PublishLibraryStatus()
+    {
         var visibility = new PictureVisibility(_settings.HiddenImages, _settings.HiddenFolders, _settings.ShownImages);
         var hidden = 0;
         foreach (var picture in _allPictures)
         {
-            if (visibility.IsHidden(picture.Path))
+            if (IsLibraryHidden(visibility, picture.Path))
                 hidden++;
         }
 
-        var shown = _allPictures.Count - hidden;
-        var images = shown == 1 ? "1 image" : $"{shown} images";
-        return hidden > 0 ? $"{images} ({hidden} hidden)" : images;
+        var copies = DuplicateCopyCounts(visibility);
+        var shown = _allPictures.Count - hidden - copies.Wallpapers - (_settings.HideDuplicateImages ? copies.Pictures : 0);
+        ImageCount = shown == 1 ? "1 image" : $"{Count(shown)} images";
+        ImagesFound = Count(_allPictures.Count);
+        ImagesHidden = Count(hidden);
+        ImagesDuplicates = Count(copies.Wallpapers + copies.Pictures);
+    }
+
+    private static string Count(int value) => value.ToString("#,##0", System.Globalization.CultureInfo.InvariantCulture);
+
+    private IReadOnlyList<string> VisibleAfterDuplicates(
+        IReadOnlyList<string> arranged,
+        Dictionary<string, PictureItemViewModel> byPath)
+    {
+        var wallpapers = new List<DuplicateCandidate>();
+        var pictures = new List<DuplicateCandidate>();
+        foreach (var path in arranged)
+        {
+            var picture = byPath[PictureLibraryOrganization.Normalize(path)];
+            var candidate = Candidate(picture);
+            if (WallpaperHistory.IsSavedWallpaper(picture.Path, _wallpaperDirectory))
+                wallpapers.Add(candidate);
+            else
+                pictures.Add(candidate);
+        }
+
+        var keep = PictureLibraryOrganization.HideDuplicateCopies(wallpapers, keepNewest: true)
+            .Select(PictureLibraryOrganization.Normalize)
+            .ToHashSet(StringComparer.Ordinal);
+        var others = _settings.HideDuplicateImages
+            ? PictureLibraryOrganization.HideDuplicateCopies(pictures)
+            : pictures.Select(picture => picture.Path);
+        foreach (var path in others)
+            keep.Add(PictureLibraryOrganization.Normalize(path));
+
+        return arranged.Where(path => keep.Contains(PictureLibraryOrganization.Normalize(path))).ToArray();
+    }
+
+    private (int Wallpapers, int Pictures) DuplicateCopyCounts(PictureVisibility visibility)
+    {
+        var wallpapers = new List<DuplicateCandidate>();
+        var pictures = new List<DuplicateCandidate>();
+        foreach (var picture in _allPictures)
+        {
+            if (IsLibraryHidden(visibility, picture.Path))
+                continue;
+
+            var candidate = Candidate(picture);
+            if (WallpaperHistory.IsSavedWallpaper(picture.Path, _wallpaperDirectory))
+                wallpapers.Add(candidate);
+            else
+                pictures.Add(candidate);
+        }
+
+        var wallpaperCopies = wallpapers.Count - PictureLibraryOrganization.HideDuplicateCopies(wallpapers, keepNewest: true).Count;
+        var pictureCopies = pictures.Count - PictureLibraryOrganization.HideDuplicateCopies(pictures).Count;
+        return (wallpaperCopies, pictureCopies);
+    }
+
+    private void AdoptSavedWallpaper(WallpaperHistory.WallpaperCommit saved)
+    {
+        var removed = saved.Replace.Select(PictureLibraryOrganization.Normalize).ToHashSet(StringComparer.Ordinal);
+        var keptPath = PictureLibraryOrganization.Normalize(saved.Path);
+        var next = new List<PictureItemViewModel>();
+        PictureItemViewModel? existing = null;
+        foreach (var picture in _allPictures)
+        {
+            var path = PictureLibraryOrganization.Normalize(picture.Path);
+            if (removed.Contains(path))
+            {
+                picture.ReleaseThumbnail();
+                continue;
+            }
+
+            if (path == keptPath)
+            {
+                existing = picture;
+                picture.ReplaceRecord(saved.Record);
+            }
+
+            next.Add(picture);
+        }
+
+        if (existing is null)
+            next.Add(new PictureItemViewModel(saved.Record));
+
+        next.Sort(static (left, right) => PictureRecord.CompareNewest(left.Record, right.Record));
+        _allPictures = next.ToArray();
+        _countsStale = true;
+        SavePictureCatalog();
+        ApplyFilter();
+    }
+
+    private static DuplicateCandidate Candidate(PictureItemViewModel picture)
+    {
+        ulong? visual = null;
+        if (!string.IsNullOrEmpty(picture.Record.VisualHash)
+            && ulong.TryParse(picture.Record.VisualHash, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var bits))
+            visual = bits;
+
+        return new DuplicateCandidate(
+            picture.Path,
+            picture.Record.PixelWidth ?? 0,
+            picture.Record.PixelHeight ?? 0,
+            picture.Record.Length,
+            picture.Record.ContentHash,
+            visual,
+            picture.Record.LastWriteTimeUtc);
     }
 
     private static bool SamePictures(IReadOnlyList<PictureItemViewModel> current, IReadOnlyList<PictureItemViewModel> next)
@@ -944,7 +1398,7 @@ public partial class MainWindowViewModel : ObservableObject
 
         SizeFilters = resolutions;
         if (sizeId is not null)
-            SelectedSizeFilter = resolutions.FirstOrDefault(option => option.Id == sizeId) ?? SelectedSizeFilter;
+            SelectedSizeFilter = resolutions.FirstOrDefault(option => option.Id == sizeId);
         _applyingFilterSelection = false;
         _refreshingCounts = false;
     }
@@ -1051,21 +1505,36 @@ public partial class MainWindowViewModel : ObservableObject
         }
 
         var match = SizeFilterCatalog.MatchSelection(SizeFilters, selected);
-        if (match is not null && SelectedSizeFilter?.Id != match.Id)
+        var listed = match is null
+            ? null
+            : SizeFilters.FirstOrDefault(option => ReferenceEquals(option, match))
+                ?? SizeFilters.FirstOrDefault(option => option.Id == match.Id);
+        if (listed is not null && !ReferenceEquals(SelectedSizeFilter, listed))
         {
-            _savedFilterId = match.Id;
-            _settings.SizeFilterId = match.Id;
-            if (aspect is not null)
+            if (_savedFilterId != listed.Id)
             {
-                _savedAspectId = aspect.Id;
-                _settings.AspectFilterId = aspect.Id;
+                _savedFilterId = listed.Id;
+                _settings.SizeFilterId = listed.Id;
+                if (aspect is not null)
+                {
+                    _savedAspectId = aspect.Id;
+                    _settings.AspectFilterId = aspect.Id;
+                }
+
+                _settings.Save();
             }
 
-            _settings.Save();
-            SelectedSizeFilter = match;
+            SelectedSizeFilter = listed;
         }
 
         ApplyExactMarks();
+        if (listed is not null)
+        {
+            var current = SizeFilters.FirstOrDefault(option => option.Id == listed.Id);
+            if (current is not null && !ReferenceEquals(SelectedSizeFilter, current))
+                SelectedSizeFilter = current;
+        }
+
         _applyingFilterSelection = false;
         if (_countsStale)
             ApplyFilter();
@@ -1095,7 +1564,7 @@ public partial class MainWindowViewModel : ObservableObject
             SelectedAspectFilter = aspects.FirstOrDefault(option => option.Id == aspectId) ?? SelectedAspectFilter;
         SizeFilters = resolutions;
         if (sizeId is not null)
-            SelectedSizeFilter = resolutions.FirstOrDefault(option => option.Id == sizeId) ?? SelectedSizeFilter;
+            SelectedSizeFilter = resolutions.FirstOrDefault(option => option.Id == sizeId);
         _refreshingCounts = false;
     }
 
@@ -1205,7 +1674,7 @@ public partial class MainWindowViewModel : ObservableObject
         {
             var file = Path.GetFileName(path);
             Status = targets.Count == 1
-                ? $"Assigned {file} to {targets[0].Device.Connector}."
+                ? $"Assigned {file} to {targets[0].Device.DisplayName}."
                 : $"Assigned {file} across {Describe(targets)}.";
             ScheduleAutoApply();
         }
@@ -1438,7 +1907,7 @@ public partial class MainWindowViewModel : ObservableObject
         var names = targets
             .OrderBy(monitor => monitor.Device.Y)
             .ThenBy(monitor => monitor.Device.X)
-            .Select(monitor => monitor.Device.Connector)
+            .Select(monitor => monitor.Device.DisplayName)
             .ToList();
         if (names.Count < 2)
             return names.FirstOrDefault() ?? "";
@@ -1463,3 +1932,5 @@ public partial class MainWindowViewModel : ObservableObject
         }
     }
 }
+
+public sealed record IgnoredFolder(string Path, string Label, int HiddenImages);

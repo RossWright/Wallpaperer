@@ -22,10 +22,40 @@
         <Setter Property="FocusAdorner" Value="{x:Null}"/>
         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
       </Style>
-      <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+      <Style Selector="ListBoxItem:pointerover">
         <Setter Property="Background" Value="Transparent"/>
       </Style>
-      <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+      <Style Selector="ListBoxItem:pressed">
+        <Setter Property="Background" Value="Transparent"/>
+      </Style>
+      <Style Selector="ListBoxItem:selected">
+        <Setter Property="Background" Value="Transparent"/>
+      </Style>
+      <Style Selector="ListBoxItem:selected:pointerover">
+        <Setter Property="Background" Value="Transparent"/>
+      </Style>
+      <Style Selector="ListBoxItem:selected:pressed">
+        <Setter Property="Background" Value="Transparent"/>
+      </Style>
+      <Style Selector="ListBoxItem:focus">
+        <Setter Property="Background" Value="Transparent"/>
+      </Style>
+      <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent"/>
+      </Style>
+      <Style Selector="ListBoxItem:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent"/>
+      </Style>
+      <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent"/>
+      </Style>
+      <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent"/>
+      </Style>
+      <Style Selector="ListBoxItem:selected:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent"/>
+      </Style>
+      <Style Selector="ListBoxItem:focus /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent"/>
       </Style>
     </ListBox.Styles>
@@ -43,19 +73,6 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-      </DataTemplate>
-      <DataTemplate x:DataType="controls:ShowHiddenRow">
-        <Button HorizontalAlignment="Center"
-                HorizontalContentAlignment="Center"
-                Background="Transparent"
-                BorderThickness="0"
-                Padding="8,4"
-                Cursor="Hand"
-                Click="OnShowHiddenClick">
-          <TextBlock Text="show hidden images"
-                     Foreground="#4EA1FF"
-                     TextDecorations="Underline"/>
-        </Button>
       </DataTemplate>
     </ListBox.DataTemplates>
   </ListBox>

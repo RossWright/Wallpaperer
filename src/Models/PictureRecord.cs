@@ -1,6 +1,13 @@
 namespace Wallpaperer.Models;
 
-public sealed record PictureRecord(string Path, DateTime LastWriteTimeUtc, int? PixelWidth = null, int? PixelHeight = null)
+public sealed record PictureRecord(
+    string Path,
+    DateTime LastWriteTimeUtc,
+    int? PixelWidth = null,
+    int? PixelHeight = null,
+    long Length = 0,
+    string? ContentHash = null,
+    string? VisualHash = null)
 {
     public static int CompareNewest(PictureRecord left, PictureRecord right)
     {

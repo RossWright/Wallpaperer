@@ -5,7 +5,14 @@
              x:DataType="vm:MainWindowViewModel"
              Background="Transparent">
   <Grid Background="Transparent">
-    <Canvas x:Name="Surface" Background="Transparent"/>
+    <Canvas x:Name="Surface" Background="Transparent">
+      <Rectangle x:Name="DragRect"
+                 IsHitTestVisible="False"
+                 IsVisible="False"
+                 Fill="#334EA1FF"
+                 Stroke="#4EA1FF"
+                 StrokeThickness="1"/>
+    </Canvas>
     <TextBlock Text="No monitors detected."
                HorizontalAlignment="Center"
                VerticalAlignment="Center"

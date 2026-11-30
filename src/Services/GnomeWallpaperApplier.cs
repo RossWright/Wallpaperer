@@ -14,7 +14,6 @@ public sealed class GnomeWallpaperApplier(IProcessRunner processes)
         await SetAsync("org.gnome.desktop.background", "picture-uri", quotedUri, cancellationToken);
         await SetAsync("org.gnome.desktop.background", "picture-uri-dark", quotedUri, cancellationToken);
         await SetAsync("org.gnome.desktop.background", "picture-options", spanned, cancellationToken);
-        DeleteOlderSpanFiles(imagePath);
     }
 
     private async Task SetAsync(string schema, string key, string value, CancellationToken cancellationToken)
@@ -30,20 +29,6 @@ public sealed class GnomeWallpaperApplier(IProcessRunner processes)
                 ? $"gsettings exited with code {result.ExitCode} while setting {key}."
                 : result.StandardError.Trim();
             throw new WallpaperApplyException(detail);
-        }
-    }
-
-    private static void DeleteOlderSpanFiles(string imagePath)
-    {
-        var directory = Path.GetDirectoryName(imagePath);
-        if (string.IsNullOrEmpty(directory))
-            return;
-
-        var current = Path.GetFullPath(imagePath);
-        foreach (var old in Directory.EnumerateFiles(directory, "span-*.jpg"))
-        {
-            if (!string.Equals(Path.GetFullPath(old), current, StringComparison.Ordinal))
-                File.Delete(old);
         }
     }
 

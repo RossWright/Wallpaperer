@@ -28,7 +28,11 @@ public sealed class MutterMonitorLayoutSource(IProcessRunner processes)
             throw new InvalidOperationException(detail);
         }
 
-        return MutterDisplayConfigParser.Parse(result.StandardOutput);
+        var live = MutterDisplayConfigParser.Parse(result.StandardOutput);
+        if (live.Count == 0)
+            throw new InvalidOperationException("GetCurrentState returned no monitors.");
+
+        return live;
     }
 }
 
@@ -41,7 +45,9 @@ public static class AvaloniaMonitorLayoutSource
         {
             var bounds = screen.Bounds;
             var displayName = string.IsNullOrWhiteSpace(screen.DisplayName) ? "Display" : screen.DisplayName;
-            var scale = screen.Scaling > 0 ? screen.Scaling : 1;
+            // Bounds are already pixels. SpanLayout.Measure multiplies by Scale
+            // to turn a logical layout into pixels, so the desktop scale must
+            // not be applied again.
             devices.Add(new MonitorDevice(
                 $"{displayName}@{bounds.X},{bounds.Y}",
                 displayName,
@@ -49,7 +55,7 @@ public static class AvaloniaMonitorLayoutSource
                 bounds.Y,
                 bounds.Width,
                 bounds.Height,
-                scale,
+                1,
                 screen.IsPrimary,
                 bounds.Width,
                 bounds.Height));

@@ -19,7 +19,9 @@ public partial class PictureItemViewModel : ObservableObject
             : "";
     }
 
-    public PictureRecord Record { get; }
+    public PictureRecord Record { get; private set; }
+
+    public void ReplaceRecord(PictureRecord record) => Record = record;
 
     public string Path => Record.Path;
 
@@ -49,20 +51,31 @@ public partial class PictureItemViewModel : ObservableObject
     }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ThumbnailOpacity))]
+    private bool isHidden;
+
+    public double ThumbnailOpacity => IsHidden ? 0.45 : 1;
+
+    [ObservableProperty]
     private Bitmap? thumbnail;
 
-    public async Task LoadThumbnailAsync(ThumbnailCache cache)
+    public async Task<ThumbnailCache.ThumbnailResult> LoadThumbnailAsync(ThumbnailCache cache)
     {
         var loadId = Interlocked.Increment(ref _loadId);
         try
         {
-            var file = await cache.GetJpegAsync(Path, 256, CancellationToken.None).ConfigureAwait(false);
-            if (file is null || loadId != Volatile.Read(ref _loadId))
-                return;
+            var result = await cache.GetJpegAsync(
+                Path,
+                ThumbnailCache.MaxEdge,
+                CancellationToken.None,
+                Record.ContentHash,
+                Record.VisualHash).ConfigureAwait(false);
+            if (result.Path is null || loadId != Volatile.Read(ref _loadId))
+                return result;
 
-            var bytes = await File.ReadAllBytesAsync(file).ConfigureAwait(false);
+            var bytes = await File.ReadAllBytesAsync(result.Path).ConfigureAwait(false);
             if (loadId != Volatile.Read(ref _loadId))
-                return;
+                return result;
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -73,10 +86,11 @@ public partial class PictureItemViewModel : ObservableObject
                 using var stream = new MemoryStream(bytes);
                 Thumbnail = new Bitmap(stream);
             });
+            return result;
         }
         catch (Exception)
         {
-            // A bad file leaves an empty tile.
+            return default;
         }
     }
 

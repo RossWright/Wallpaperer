@@ -6,3 +6,10 @@ TestResults/
 dist/
 __pycache__/
 *.pyc
+
+# snapcraft host build trees (packaging/pack-snap.sh --destructive-mode)
+parts/
+prime/
+stage/
+*.snap
+artifacts/

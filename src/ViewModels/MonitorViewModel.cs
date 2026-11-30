@@ -20,9 +20,7 @@ public partial class MonitorViewModel : ObservableObject
 
     public string Title => Device.DisplayName;
 
-    public string Detail => Device.IsPrimary
-        ? $"{Device.Connector}  ·  {Device.ModeWidth}×{Device.ModeHeight}  ·  Primary"
-        : $"{Device.Connector}  ·  {Device.ModeWidth}×{Device.ModeHeight}";
+    public string Detail => $"{Device.ModeWidth}×{Device.ModeHeight}";
 
     public bool HasImage => AssignedPath is not null;
 

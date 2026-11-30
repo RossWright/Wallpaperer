@@ -1,0 +1,62 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Wallpaperer.Views.IgnoredFoldersDialog"
+        Title="Hidden Folders"
+        Width="720"
+        MinWidth="520"
+        SizeToContent="Height"
+        MaxHeight="720"
+        WindowStartupLocation="CenterOwner"
+        Background="#16181D">
+  <DockPanel Margin="20">
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto">
+      <TextBlock Text="Pictures in these folders stay out of the list, including pictures in folders inside them."
+                 TextWrapping="Wrap"
+                 VerticalAlignment="Center"
+                 Margin="0,0,12,0"/>
+      <Button Grid.Column="1"
+              Width="36"
+              Height="36"
+              Padding="0"
+              VerticalAlignment="Center"
+              HorizontalContentAlignment="Center"
+              VerticalContentAlignment="Center"
+              Background="Transparent"
+              BorderBrush="#8A93A3"
+              BorderThickness="1"
+              CornerRadius="18"
+              ToolTip.Tip="Add folder"
+              Click="AddFolder">
+        <Viewbox Width="16" Height="16">
+          <Path Stretch="Uniform"
+                Fill="{Binding $parent[Button].Foreground}"
+                Data="M19,13 H13 V19 H11 V13 H5 V11 H11 V5 H13 V11 H19 V13 Z"/>
+        </Viewbox>
+      </Button>
+    </Grid>
+    <Border Margin="0,16,0,0"
+            CornerRadius="8"
+            BorderBrush="#3A4150"
+            BorderThickness="1"
+            Background="#14161B">
+      <DockPanel>
+        <Grid DockPanel.Dock="Top"
+              Margin="12,10,12,4"
+              ColumnDefinitions="*,80,36"
+              ColumnSpacing="12">
+          <TextBlock Text="Hidden Path"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center"/>
+          <TextBlock Grid.Column="1"
+                     Text="Images"
+                     FontWeight="SemiBold"
+                     HorizontalAlignment="Right"
+                     VerticalAlignment="Center"/>
+        </Grid>
+        <ScrollViewer MaxHeight="520" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel x:Name="Folders" Margin="12,4,12,12" Spacing="8"/>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+  </DockPanel>
+</Window>

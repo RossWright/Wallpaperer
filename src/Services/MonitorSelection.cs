@@ -20,6 +20,32 @@ public static class MonitorSelection
             .ToList();
     }
 
+    public readonly record struct ViewRect(string Connector, double X, double Y, double Width, double Height);
+
+    public static IReadOnlyList<string> Intersecting(
+        IReadOnlyList<ViewRect> monitors,
+        double left,
+        double top,
+        double right,
+        double bottom)
+    {
+        if (right < left)
+            (left, right) = (right, left);
+        if (bottom < top)
+            (top, bottom) = (bottom, top);
+
+        return monitors
+            .Where(monitor =>
+                monitor.Width > 0
+                && monitor.Height > 0
+                && monitor.X < right
+                && monitor.X + monitor.Width > left
+                && monitor.Y < bottom
+                && monitor.Y + monitor.Height > top)
+            .Select(monitor => monitor.Connector)
+            .ToList();
+    }
+
     private static bool CenterIsInside(MonitorDevice monitor, int left, int top, int right, int bottom)
     {
         var centerX = monitor.X + monitor.Width / 2.0;

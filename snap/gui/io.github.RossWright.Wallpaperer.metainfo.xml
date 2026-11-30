@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.RossWright.Wallpaperer</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>Wallpaperer</name>
+  <summary>Arrange pictures across monitors</summary>
+  <description>
+    <p>Place a picture on each monitor, then apply them as one spanned wallpaper on GNOME.</p>
+  </description>
+  <launchable type="desktop-id">io.github.RossWright.Wallpaperer.desktop</launchable>
+  <url type="homepage">https://github.com/RossWright/Wallpaperer</url>
+  <developer id="io.github.RossWright">
+    <name>Pross Co.</name>
+  </developer>
+  <provides>
+    <binary>wallpaperer</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

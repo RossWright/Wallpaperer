@@ -1,3 +1,4 @@
+using System.Reflection;
 using Wallpaperer.Models;
 using Wallpaperer.Services;
 using Wallpaperer.ViewModels;
@@ -6,6 +7,21 @@ namespace Wallpaperer.Tests;
 
 public class MonitorSelectionTests
 {
+    [Fact]
+    public void A_drag_rectangle_selects_the_monitors_it_crosses()
+    {
+        var monitors = new MonitorSelection.ViewRect[]
+        {
+            new("left", 0, 40, 80, 50),
+            new("middle", 100, 40, 80, 50),
+            new("right", 200, 40, 80, 50),
+            new("above", 100, 0, 40, 20),
+        };
+
+        Assert.Equal(["left", "middle"], MonitorSelection.Intersecting(monitors, 70, 50, 150, 80));
+        Assert.Empty(MonitorSelection.Intersecting(monitors, 0, 0, 10, 10));
+    }
+
     [Fact]
     public void Ends_of_a_row_include_the_monitors_between_them()
     {
@@ -171,6 +187,9 @@ public class MonitorSelectionTests
             viewModel.SelectOnly("DP-4");
             Assert.Equal("3840x2160", viewModel.SelectedSizeFilter?.Id);
 
+            viewModel.SelectedSizeFilter = null;
+            Assert.Equal("3840x2160", viewModel.SelectedSizeFilter?.Id);
+
             viewModel.ExtendSelection("DP-3");
             Assert.Equal("2-wide-7680x2160", viewModel.SelectedSizeFilter?.Id);
             Assert.True(viewModel.Monitors.Single(monitor => monitor.Device.Connector == "DP-4").IsSelected);
@@ -185,7 +204,7 @@ public class MonitorSelectionTests
     }
 
     [Fact]
-    public async Task An_available_update_shows_the_status_button()
+    public async Task An_available_update_can_be_applied()
     {
         var directory = Path.Combine(Path.GetTempPath(), "wallpaperer-tests", Guid.NewGuid().ToString("n"));
         Directory.CreateDirectory(directory);
@@ -208,6 +227,153 @@ public class MonitorSelectionTests
 
             await viewModel.UpdateCommand.ExecuteAsync(null);
             Assert.True(updates.Applied);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Selecting_one_screen_after_a_span_keeps_that_screens_resolution()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "wallpaperer-tests", Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var viewModel = new MainWindowViewModel(
+                new MutterMonitorLayoutSource(new IdleProcessRunner()),
+                new GnomeWallpaperApplier(new IdleProcessRunner()),
+                new ThumbnailCache(directory),
+                new UiSettingsStore(Path.Combine(directory, "ui-settings.json"), null),
+                EmptyCurrentWallpaperSource.Instance,
+                wallpaperDirectory: directory);
+            var desk = Desk();
+            foreach (var device in desk)
+                viewModel.Monitors.Add(new MonitorViewModel(device, _ => { }));
+
+            var resolutions = SizeFilterCatalog.Build(desk);
+            viewModel.AspectFilters = SizeFilterCatalog.BuildAspects(desk);
+            viewModel.SizeFilters = resolutions;
+            typeof(MainWindowViewModel)
+                .GetField("_allResolutions", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(viewModel, resolutions);
+
+            viewModel.SelectOnly("DP-4");
+            viewModel.ExtendSelection("DP-3");
+            viewModel.ExtendSelection("DP-5");
+            Assert.Equal("3-wide-11520x2160", viewModel.SelectedSizeFilter?.Id);
+
+            viewModel.SelectOnly("HDMI-2");
+
+            Assert.Equal("16:9", viewModel.SelectedAspectFilter?.Id);
+            Assert.Equal("3840x2160", viewModel.SelectedSizeFilter?.Id);
+            Assert.Contains(viewModel.SizeFilters, option => ReferenceEquals(option, viewModel.SelectedSizeFilter));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Changing_the_aspect_selects_any_resolution_and_filters_the_pictures()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "wallpaperer-tests", Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var viewModel = new MainWindowViewModel(
+                new MutterMonitorLayoutSource(new IdleProcessRunner()),
+                new GnomeWallpaperApplier(new IdleProcessRunner()),
+                new ThumbnailCache(directory),
+                new UiSettingsStore(Path.Combine(directory, "ui-settings.json"), null),
+                EmptyCurrentWallpaperSource.Instance,
+                wallpaperDirectory: directory);
+            var desk = Desk();
+            foreach (var device in desk)
+                viewModel.Monitors.Add(new MonitorViewModel(device, _ => { }));
+
+            var resolutions = SizeFilterCatalog.Build(desk);
+            viewModel.AspectFilters = SizeFilterCatalog.BuildAspects(desk);
+            viewModel.SizeFilters = resolutions;
+            typeof(MainWindowViewModel)
+                .GetField("_allResolutions", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(viewModel, resolutions);
+            typeof(MainWindowViewModel)
+                .GetField("_allPictures", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(viewModel, new List<PictureItemViewModel>
+                {
+                    Picture("wide.jpg", 2560, 1080),
+                    Picture("tv.jpg", 3840, 2160),
+                    Picture("square.jpg", 1000, 1000),
+                });
+            typeof(MainWindowViewModel)
+                .GetField("_hasPublished", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(viewModel, true);
+
+            viewModel.SelectOnly("DP-4");
+            Assert.Equal("3840x2160", viewModel.SelectedSizeFilter?.Id);
+
+            viewModel.SelectedAspectFilter = viewModel.AspectFilters.First(option => option.Id == "21:9");
+
+            Assert.Equal("any", viewModel.SelectedSizeFilter?.Id);
+            Assert.Contains(viewModel.SizeFilters, option => ReferenceEquals(option, viewModel.SelectedSizeFilter));
+            Assert.Equal(["wide.jpg"], viewModel.Pictures.Select(picture => picture.FileName));
+
+            viewModel.SelectedAspectFilter = viewModel.AspectFilters.First(option => option.Id == "any");
+
+            Assert.Equal("any", viewModel.SelectedSizeFilter?.Id);
+            Assert.Equal(["wide.jpg", "tv.jpg", "square.jpg"], viewModel.Pictures.Select(picture => picture.FileName));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Hiding_duplicate_images_keeps_one_copy_from_each_set_of_folders()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "wallpaperer-tests", Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var settingsPath = Path.Combine(directory, "ui-settings.json");
+            var viewModel = new MainWindowViewModel(
+                new MutterMonitorLayoutSource(new IdleProcessRunner()),
+                new GnomeWallpaperApplier(new IdleProcessRunner()),
+                new ThumbnailCache(directory),
+                new UiSettingsStore(settingsPath, null),
+                EmptyCurrentWallpaperSource.Instance,
+                wallpaperDirectory: directory);
+            typeof(MainWindowViewModel)
+                .GetField("_allPictures", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(viewModel, new List<PictureItemViewModel>
+                {
+                    new(new PictureRecord("/home/ross/Pictures/keep.jpg", DateTime.UnixEpoch, 100, 100, 10, "AAA")),
+                    new(new PictureRecord("/home/ross/Dropbox/copy.jpg", DateTime.UnixEpoch, 100, 100, 10, "AAA")),
+                    new(new PictureRecord("/home/ross/Pictures/other.jpg", DateTime.UnixEpoch, 100, 100, 10, "BBB")),
+                });
+            typeof(MainWindowViewModel)
+                .GetField("_hasPublished", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(viewModel, true);
+
+            Assert.Equal("Hide Duplicate Images", viewModel.DuplicateImagesLabel);
+            viewModel.ToggleDuplicateImages();
+
+            Assert.Equal("Show Duplicate Images", viewModel.DuplicateImagesLabel);
+            Assert.Equal(["keep.jpg", "other.jpg"], viewModel.Pictures.Select(picture => picture.FileName));
+            Assert.Equal("2 images", viewModel.ImageCount);
+            Assert.Equal("3", viewModel.ImagesFound);
+            Assert.Equal("0", viewModel.ImagesHidden);
+            Assert.Equal("1", viewModel.ImagesDuplicates);
+            Assert.True(UiSettingsStore.Load(settingsPath).HideDuplicateImages);
+
+            viewModel.ToggleDuplicateImages();
+            Assert.Equal(["keep.jpg", "copy.jpg", "other.jpg"], viewModel.Pictures.Select(picture => picture.FileName));
+            Assert.Equal("3 images", viewModel.ImageCount);
+            Assert.Equal("1", viewModel.ImagesDuplicates);
         }
         finally
         {
@@ -253,6 +419,9 @@ public class MonitorSelectionTests
 
     private static MonitorDevice Device(string connector, int x, int y, int width, int height) =>
         new(connector, connector, x, y, width, height, 1, connector == "DP-3", width, height);
+
+    private static PictureItemViewModel Picture(string name, int width, int height) =>
+        new(new PictureRecord(name, DateTime.UnixEpoch, width, height));
 
     private sealed class ReadyUpdate : IUpdateCheck
     {

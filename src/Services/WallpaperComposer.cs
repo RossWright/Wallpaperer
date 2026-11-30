@@ -253,11 +253,11 @@ public static class WallpaperComposer
     {
         Directory.CreateDirectory(directory);
         var stamp = (timestamp ?? DateTimeOffset.Now).DateTime;
-        var path = Path.Combine(directory, $"span-{stamp:yyyyMMdd-HHmmss}.jpg");
+        var path = Path.Combine(directory, $"wallpaperer-{stamp:yyyyMMddHHmmss}.jpg");
         var suffix = 2;
         while (File.Exists(path))
         {
-            path = Path.Combine(directory, $"span-{stamp:yyyyMMdd-HHmmss}-{suffix}.jpg");
+            path = Path.Combine(directory, $"wallpaperer-{stamp:yyyyMMddHHmmss}-{suffix}.jpg");
             suffix++;
         }
 

@@ -273,9 +273,10 @@ def main():
     chord()
     shown = True
     peak = 0
+    watch_denied = False
 
     def arm():
-        nonlocal peak
+        nonlocal peak, watch_denied
         if restored:
             return GLib.SOURCE_REMOVE
         idle = idletime()
@@ -284,7 +285,7 @@ def main():
             restore()
             loop.quit()
             return GLib.SOURCE_REMOVE
-        if idle < 200:
+        if idle < 200 or watch_denied:
             return GLib.SOURCE_CONTINUE
 
         watch_id = None
@@ -295,7 +296,7 @@ def main():
                 restore()
                 loop.quit()
 
-        bus.signal_subscribe(
+        subscription = bus.signal_subscribe(
             IDLE_BUS,
             IDLE,
             "WatchFired",
@@ -304,17 +305,24 @@ def main():
             Gio.DBusSignalFlags.NONE,
             on_active,
         )
-        reply = bus.call_sync(
-            IDLE_BUS,
-            IDLE_PATH,
-            IDLE,
-            "AddUserActiveWatch",
-            None,
-            GLib.VariantType.new("(u)"),
-            Gio.DBusCallFlags.NONE,
-            -1,
-            None,
-        )
+        try:
+            reply = bus.call_sync(
+                IDLE_BUS,
+                IDLE_PATH,
+                IDLE,
+                "AddUserActiveWatch",
+                None,
+                GLib.VariantType.new("(u)"),
+                Gio.DBusCallFlags.NONE,
+                -1,
+                None,
+            )
+        except Exception:
+            # A strict snap may call GetIdletime but not add a watch.
+            # Keep polling until the idle time drops.
+            watch_denied = True
+            bus.signal_unsubscribe(subscription)
+            return GLib.SOURCE_CONTINUE
         watch_id = reply.unpack()[0]
         return GLib.SOURCE_REMOVE
 
