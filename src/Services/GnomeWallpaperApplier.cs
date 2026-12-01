@@ -1,8 +1,16 @@
+using RossWright.MetalInjection;
+
 namespace Wallpaperer.Services;
+
+public interface IWallpaperApplier
+{
+    Task ApplyAsync(string imagePath, CancellationToken cancellationToken);
+}
 
 public sealed class WallpaperApplyException(string message) : Exception(message);
 
-public sealed class GnomeWallpaperApplier(IProcessRunner processes)
+[Singleton<IWallpaperApplier>]
+public sealed class GnomeWallpaperApplier(IProcessRunner processes) : IWallpaperApplier
 {
     public async Task ApplyAsync(string imagePath, CancellationToken cancellationToken)
     {

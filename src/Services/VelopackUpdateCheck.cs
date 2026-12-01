@@ -2,8 +2,11 @@ using System.Diagnostics;
 using Velopack;
 using Velopack.Sources;
 
+using RossWright.MetalInjection;
+
 namespace Wallpaperer.Services;
 
+[Singleton<IUpdateCheck>]
 public sealed class VelopackUpdateCheck : IUpdateCheck
 {
     public const string RepositoryUrl = "https://github.com/RossWright/Wallpaperer";

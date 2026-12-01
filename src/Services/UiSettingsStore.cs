@@ -52,8 +52,13 @@ public sealed class UiSettingsStore
 
     public List<string> ShownImages { get; }
 
-    private static MonitorDiscovery DefaultDiscovery() =>
-        UserHome.IsSnap ? MonitorDiscovery.Avalonia : MonitorDiscovery.Mutter;
+    private static MonitorDiscovery DefaultDiscovery()
+    {
+        if (OperatingSystem.IsWindows() || UserHome.IsSnap)
+            return MonitorDiscovery.Avalonia;
+
+        return MonitorDiscovery.Mutter;
+    }
 
     public static string DefaultPath()
     {

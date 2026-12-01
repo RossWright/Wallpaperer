@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
+using RossWright.MetalInjection;
+
 namespace Wallpaperer.Services;
 
 public sealed record ProcessResult(int ExitCode, string StandardOutput, string StandardError);
@@ -10,6 +12,7 @@ public interface IProcessRunner
     Task<ProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken);
 }
 
+[Singleton<IProcessRunner>]
 public sealed class SystemProcessRunner : IProcessRunner
 {
     public async Task<ProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken)

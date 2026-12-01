@@ -105,7 +105,7 @@ public class DesktopPreviewTests
 
     private static MainWindowViewModel ViewModel(string directory, IDesktopPreview preview) =>
         new(
-            new MutterMonitorLayoutSource(new IdleProcessRunner()),
+            new GnomeMonitorLayoutSource(new IdleProcessRunner()),
             new GnomeWallpaperApplier(new IdleProcessRunner()),
             new ThumbnailCache(directory),
             new UiSettingsStore(Path.Combine(directory, "ui-settings.json"), null),

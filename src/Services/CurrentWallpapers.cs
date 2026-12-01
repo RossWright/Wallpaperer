@@ -1,3 +1,5 @@
+using RossWright.MetalInjection;
+
 namespace Wallpaperer.Services;
 
 public sealed record WallpaperPicture(string? Path, string? Options)
@@ -13,6 +15,7 @@ public interface ICurrentWallpaperSource
     Task<CurrentWallpapers> ReadAsync(CancellationToken cancellationToken);
 }
 
+[Singleton<ICurrentWallpaperSource>]
 public sealed class GnomeCurrentWallpaperSource(IProcessRunner processes) : ICurrentWallpaperSource
 {
     public async Task<CurrentWallpapers> ReadAsync(CancellationToken cancellationToken)

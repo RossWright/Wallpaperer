@@ -1,4 +1,17 @@
+using RossWright.MetalInjection;
+
 namespace Wallpaperer.Services;
+
+public interface IPictureRoot
+{
+    string Directory();
+}
+
+[Singleton<IPictureRoot>]
+public sealed class LinuxPictureRoot : IPictureRoot
+{
+    public string Directory() => UserHome.Directory();
+}
 
 public static class UserHome
 {

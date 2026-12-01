@@ -1,3 +1,5 @@
+using RossWright.MetalInjection;
+
 namespace Wallpaperer.Services;
 
 public interface IDesktopPreview
@@ -17,6 +19,7 @@ public sealed class UnavailableDesktopPreview : IDesktopPreview
     public Task RestoreAsync() => Task.CompletedTask;
 }
 
+[Singleton<IDesktopPreview>]
 public sealed class GnomeDesktopPreview(IProcessRunner processes, string? helperPath = null, string? portalTokenPath = null) : IDesktopPreview
 {
     private readonly string _helperPath = helperPath ?? DefaultHelperPath();

@@ -60,7 +60,7 @@ public class MonitorSelectionTests
         try
         {
             var viewModel = new MainWindowViewModel(
-                new MutterMonitorLayoutSource(new IdleProcessRunner()),
+                new GnomeMonitorLayoutSource(new IdleProcessRunner()),
                 new GnomeWallpaperApplier(new IdleProcessRunner()),
                 new ThumbnailCache(directory),
                 new UiSettingsStore(Path.Combine(directory, "ui-settings.json"), null),
@@ -113,7 +113,7 @@ public class MonitorSelectionTests
         try
         {
             var viewModel = new MainWindowViewModel(
-                new MutterMonitorLayoutSource(new IdleProcessRunner()),
+                new GnomeMonitorLayoutSource(new IdleProcessRunner()),
                 new GnomeWallpaperApplier(new IdleProcessRunner()),
                 new ThumbnailCache(directory),
                 new UiSettingsStore(Path.Combine(directory, "ui-settings.json"), null),
@@ -142,7 +142,7 @@ public class MonitorSelectionTests
         try
         {
             var viewModel = new MainWindowViewModel(
-                new MutterMonitorLayoutSource(new IdleProcessRunner()),
+                new GnomeMonitorLayoutSource(new IdleProcessRunner()),
                 new GnomeWallpaperApplier(new IdleProcessRunner()),
                 new ThumbnailCache(directory),
                 new UiSettingsStore(Path.Combine(directory, "ui-settings.json"), null),
@@ -174,7 +174,7 @@ public class MonitorSelectionTests
         try
         {
             var viewModel = new MainWindowViewModel(
-                new MutterMonitorLayoutSource(new IdleProcessRunner()),
+                new GnomeMonitorLayoutSource(new IdleProcessRunner()),
                 new GnomeWallpaperApplier(new IdleProcessRunner()),
                 new ThumbnailCache(directory),
                 new UiSettingsStore(Path.Combine(directory, "ui-settings.json"), null),
@@ -212,7 +212,7 @@ public class MonitorSelectionTests
         {
             var updates = new ReadyUpdate();
             var viewModel = new MainWindowViewModel(
-                new MutterMonitorLayoutSource(new IdleProcessRunner()),
+                new GnomeMonitorLayoutSource(new IdleProcessRunner()),
                 new GnomeWallpaperApplier(new IdleProcessRunner()),
                 new ThumbnailCache(directory),
                 new UiSettingsStore(Path.Combine(directory, "ui-settings.json"), null),
@@ -242,7 +242,7 @@ public class MonitorSelectionTests
         try
         {
             var viewModel = new MainWindowViewModel(
-                new MutterMonitorLayoutSource(new IdleProcessRunner()),
+                new GnomeMonitorLayoutSource(new IdleProcessRunner()),
                 new GnomeWallpaperApplier(new IdleProcessRunner()),
                 new ThumbnailCache(directory),
                 new UiSettingsStore(Path.Combine(directory, "ui-settings.json"), null),
@@ -284,7 +284,7 @@ public class MonitorSelectionTests
         try
         {
             var viewModel = new MainWindowViewModel(
-                new MutterMonitorLayoutSource(new IdleProcessRunner()),
+                new GnomeMonitorLayoutSource(new IdleProcessRunner()),
                 new GnomeWallpaperApplier(new IdleProcessRunner()),
                 new ThumbnailCache(directory),
                 new UiSettingsStore(Path.Combine(directory, "ui-settings.json"), null),
@@ -341,7 +341,7 @@ public class MonitorSelectionTests
         {
             var settingsPath = Path.Combine(directory, "ui-settings.json");
             var viewModel = new MainWindowViewModel(
-                new MutterMonitorLayoutSource(new IdleProcessRunner()),
+                new GnomeMonitorLayoutSource(new IdleProcessRunner()),
                 new GnomeWallpaperApplier(new IdleProcessRunner()),
                 new ThumbnailCache(directory),
                 new UiSettingsStore(settingsPath, null, hideDuplicateImages: false),

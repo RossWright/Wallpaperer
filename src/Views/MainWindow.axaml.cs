@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Wallpaperer.Services;
+using Microsoft.Extensions.DependencyInjection;
 using Wallpaperer.ViewModels;
 
 namespace Wallpaperer.Views;
@@ -14,16 +14,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        var processes = new SystemProcessRunner();
-        DataContext = new MainWindowViewModel(
-            new MutterMonitorLayoutSource(processes),
-            new GnomeWallpaperApplier(processes),
-            new ThumbnailCache(ThumbnailCache.DefaultDirectory()),
-            UiSettingsStore.Load(UiSettingsStore.DefaultPath()),
-            new GnomeCurrentWallpaperSource(processes),
-            new VelopackUpdateCheck(),
-            preview: new GnomeDesktopPreview(processes),
-            pictureCatalog: new PictureCatalogStore(PictureCatalogStore.DefaultPath()));
+        DataContext = AppServices.Provider.GetRequiredService<MainWindowViewModel>();
     }
 
     protected override void OnOpened(EventArgs e)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build a Velopack .deb and AppImage for Wallpaperer. This does not install
-# either package and it does not start the app.
+# Build Velopack packages for Wallpaperer: a Linux .deb and AppImage, and a
+# Windows setup. This does not install any package and it does not start the app.
 #
 # Usage, from the repository root:
 #   ./packaging/build.sh
@@ -8,6 +8,7 @@
 # Outputs:
 #   dist/wallpaperer_<version>_amd64.deb
 #   dist/Wallpaperer-<version>-x86_64.AppImage
+#   dist/Wallpaperer-win-Setup.exe
 
 set -euo pipefail
 
@@ -35,11 +36,14 @@ PROJECT="$ROOT/src/Wallpaperer.csproj"
 DESKTOP_TEMPLATE="$ROOT/packaging/wallpaperer.desktop"
 ICON_SRC="$ROOT/packaging/icons/hicolor"
 DIST="$ROOT/dist"
+ICON_ICO="$ROOT/packaging/icons/wallpaperer.ico"
 PUBLISH="$(mktemp -d)"
 STAGE="$(mktemp -d)"
+WIN_PUBLISH=""
+WIN_PACK=""
 
 cleanup() {
-  rm -rf "$PUBLISH" "$STAGE"
+  rm -rf "$PUBLISH" "$STAGE" ${WIN_PUBLISH:+"$WIN_PUBLISH"} ${WIN_PACK:+"$WIN_PACK"}
 }
 trap cleanup EXIT
 
@@ -195,12 +199,69 @@ find "$VELOPACK_DIR" -name '*.nupkg' -exec cp -f {} "$DIST"/ \;
 cp -f "$DEB_PATH" "$DIST/wallpaperer_amd64.deb"
 cp -f "$APPIMAGE_PATH" "$DIST/Wallpaperer-x86_64.AppImage"
 
+if [[ ! -f "$ICON_ICO" ]]; then
+  echo "error: $ICON_ICO is missing. The Windows setup needs an .ico." >&2
+  exit 1
+fi
+
+echo "Restoring the win-x64 target..."
+dotnet restore "$PROJECT" --runtime win-x64 --nologo
+
+echo "Cleaning the Release win-x64 output..."
+dotnet clean "$PROJECT" \
+  --configuration Release \
+  --runtime win-x64 \
+  --nologo
+
+echo "Publishing Wallpaperer (win-x64, self-contained)..."
+WIN_PUBLISH="$(mktemp -d)"
+dotnet publish "$PROJECT" \
+  --configuration Release \
+  --runtime win-x64 \
+  --self-contained true \
+  --nologo \
+  -p:PublishTrimmed=false \
+  -p:PublishSingleFile=false \
+  -o "$WIN_PUBLISH"
+
+if [[ ! -f "$WIN_PUBLISH/Wallpaperer.exe" || ! -f "$WIN_PUBLISH/coreclr.dll" ]]; then
+  echo "error: publish did not produce a self-contained Wallpaperer.exe." >&2
+  exit 1
+fi
+
+echo "Packing a Velopack Windows setup..."
+WIN_PACK="$(mktemp -d)"
+vpk '[win]' pack \
+  --packId Wallpaperer \
+  --packVersion "$VERSION" \
+  --packDir "$WIN_PUBLISH" \
+  --mainExe Wallpaperer.exe \
+  --channel win \
+  --runtime win-x64 \
+  --icon "$ICON_ICO" \
+  --packTitle Wallpaperer \
+  --packAuthors "Pross Co." \
+  --delta None \
+  --outputDir "$WIN_PACK"
+
+SETUP_BUILT="$(find "$WIN_PACK" -name '*Setup.exe' -print -quit)"
+if [[ -z "$SETUP_BUILT" ]]; then
+  echo "error: vpk did not produce a Windows setup in $WIN_PACK" >&2
+  exit 1
+fi
+
+SETUP_PATH="$DIST/Wallpaperer-win-Setup.exe"
+cp -f "$SETUP_BUILT" "$SETUP_PATH"
+find "$WIN_PACK" -name 'releases.*.json' -exec cp -f {} "$DIST"/ \;
+find "$WIN_PACK" -name '*.nupkg' -exec cp -f {} "$DIST"/ \;
+
 echo
 echo "Built:"
 echo "  $DEB_PATH"
 echo "  $APPIMAGE_PATH"
 echo "  $DIST/wallpaperer_amd64.deb"
 echo "  $DIST/Wallpaperer-x86_64.AppImage"
+echo "  $SETUP_PATH"
 find "$DIST" -maxdepth 1 \( -name 'releases.*.json' -o -name '*.nupkg' \) -print
 echo
 echo "Install the package:"
@@ -209,7 +270,8 @@ echo
 echo "Or run the AppImage directly:"
 echo "  $APPIMAGE_PATH"
 echo
-echo "Attach the deb, AppImage, releases.linux.json, and nupkg to a GitHub Release"
-echo "so an installed copy can show Update available."
+echo "Attach the deb, AppImage, Wallpaperer-win-Setup.exe, releases.linux.json,"
+echo "releases.win.json, and the nupkgs to a GitHub Release so an installed copy"
+echo "can show Update available."
 echo
-echo "Neither file was installed, and the app was not started."
+echo "No package was installed, and the app was not started."

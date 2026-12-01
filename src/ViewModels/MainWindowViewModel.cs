@@ -5,22 +5,25 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using RossWright.MetalInjection;
 using SkiaSharp;
 using Wallpaperer.Models;
 using Wallpaperer.Services;
 
 namespace Wallpaperer.ViewModels;
 
+[Singleton<MainWindowViewModel>]
 public partial class MainWindowViewModel : ObservableObject
 {
-    private readonly MutterMonitorLayoutSource _monitors;
-    private readonly GnomeWallpaperApplier _applier;
+    private readonly IMonitorLayoutSource _monitors;
+    private readonly IWallpaperApplier _applier;
     private readonly ThumbnailCache _thumbnails;
     private readonly UiSettingsStore _settings;
     private readonly ICurrentWallpaperSource _wallpapers;
     private readonly IUpdateCheck _updates;
     private readonly IDesktopPreview _preview;
     private readonly PictureCatalogStore? _pictureCatalog;
+    private readonly IPictureRoot _pictureRoot;
     private readonly string _wallpaperDirectory;
     private CancellationTokenSource? _previewCancellation;
     private CancellationTokenSource? _scanCancellation;
@@ -64,15 +67,16 @@ public partial class MainWindowViewModel : ObservableObject
     private IReadOnlyList<PictureItemViewModel> _allPictures = [];
 
     public MainWindowViewModel(
-        MutterMonitorLayoutSource monitors,
-        GnomeWallpaperApplier applier,
+        IMonitorLayoutSource monitors,
+        IWallpaperApplier applier,
         ThumbnailCache thumbnails,
         UiSettingsStore settings,
         ICurrentWallpaperSource wallpapers,
         IUpdateCheck? updates = null,
         string? wallpaperDirectory = null,
         IDesktopPreview? preview = null,
-        PictureCatalogStore? pictureCatalog = null)
+        PictureCatalogStore? pictureCatalog = null,
+        IPictureRoot? pictureRoot = null)
     {
         _monitors = monitors;
         _applier = applier;
@@ -82,6 +86,7 @@ public partial class MainWindowViewModel : ObservableObject
         _updates = updates ?? NoUpdateCheck.Instance;
         _preview = preview ?? new UnavailableDesktopPreview();
         _pictureCatalog = pictureCatalog;
+        _pictureRoot = pictureRoot ?? (OperatingSystem.IsWindows() ? new WindowsPictureRoot() : new LinuxPictureRoot());
         _wallpaperDirectory = wallpaperDirectory ?? WallpaperComposer.DefaultDirectory();
         _savedFilterId = settings.SizeFilterId;
         _savedAspectId = settings.AspectFilterId;
@@ -538,42 +543,9 @@ public partial class MainWindowViewModel : ObservableObject
 
     private async Task LoadMonitorsAsync(Screens? screens, int generation)
     {
-        IReadOnlyList<MonitorDevice> devices;
-        string? warning = null;
-        switch (_settings.MonitorDiscovery)
-        {
-            case MonitorDiscovery.Avalonia:
-                devices = screens is null ? [] : AvaloniaMonitorLayoutSource.FromScreens(screens);
-                break;
-            case MonitorDiscovery.MonitorsFile:
-                devices = MonitorsXmlLayout.TryLoad();
-                if (devices.Count == 0)
-                    warning = "Could not read the saved monitor layout.";
-                break;
-            default:
-                try
-                {
-                    devices = await _monitors.LoadAsync(CancellationToken.None);
-                }
-                catch (Exception exception)
-                {
-                    Trace.WriteLine("Mutter layout failed: " + exception.Message);
-                    devices = [];
-                    warning = "Could not read the GNOME monitor layout.";
-                }
-
-                break;
-        }
-
-        if (devices.Count == 0 && UserHome.IsSnap && screens is not null)
-        {
-            var fromWindow = AvaloniaMonitorLayoutSource.FromScreens(screens);
-            if (fromWindow.Count > 0)
-            {
-                devices = fromWindow;
-                warning = null;
-            }
-        }
+        var layout = await _monitors.LoadAsync(screens, _settings.MonitorDiscovery, CancellationToken.None);
+        var devices = layout.Devices;
+        var warning = layout.Warning;
 
         if (generation != _layoutGeneration || _shuttingDown)
             return;
@@ -643,7 +615,7 @@ public partial class MainWindowViewModel : ObservableObject
         IsScanningPictures = true;
         _scanning = true;
         BeginBackgroundWork();
-        var home = UserHome.Directory();
+        var home = _pictureRoot.Directory();
         var found = new List<PictureRecord>();
         try
         {
