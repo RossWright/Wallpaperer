@@ -9,6 +9,7 @@ using RossWright.MetalInjection;
 using SkiaSharp;
 using Wallpaperer.Models;
 using Wallpaperer.Services;
+using Wallpaperer.Watcher;
 
 namespace Wallpaperer.ViewModels;
 
@@ -25,6 +26,8 @@ public partial class MainWindowViewModel : ObservableObject
     private readonly PictureCatalogStore? _pictureCatalog;
     private readonly IPictureRoot _pictureRoot;
     private readonly string _wallpaperDirectory;
+    private readonly ILayoutMemory? _layouts;
+    private List<MonitorDevice> _shownLayout = [];
     private CancellationTokenSource? _previewCancellation;
     private CancellationTokenSource? _scanCancellation;
     private CancellationTokenSource? _applyCancellation;
@@ -76,8 +79,10 @@ public partial class MainWindowViewModel : ObservableObject
         string? wallpaperDirectory = null,
         IDesktopPreview? preview = null,
         PictureCatalogStore? pictureCatalog = null,
-        IPictureRoot? pictureRoot = null)
+        IPictureRoot? pictureRoot = null,
+        ILayoutMemory? layouts = null)
     {
+        _layouts = layouts;
         _monitors = monitors;
         _applier = applier;
         _thumbnails = thumbnails;
@@ -422,6 +427,8 @@ public partial class MainWindowViewModel : ObservableObject
                 IsSettingWallpaper = true;
                 Status = "Setting wallpaper…";
                 await _applier.ApplyAsync(pending.Value.Saved.Path, CancellationToken.None);
+                if (_layouts is not null)
+                    await _layouts.RememberAsync(devices, pending.Value.Saved.Path);
                 WallpaperHistory.Commit(pending.Value.Saved.Replace);
                 AdoptSavedWallpaper(pending.Value.Saved);
                 cancellation.ThrowIfCancellationRequested();
@@ -550,6 +557,23 @@ public partial class MainWindowViewModel : ObservableObject
         if (generation != _layoutGeneration || _shuttingDown)
             return;
 
+        if (_layouts is not null && devices.Count > 0)
+        {
+            if (_shownLayout.Count > 0 && !SameLayout(_shownLayout, devices))
+            {
+                _autoApply.Cancel();
+                if (!IsSettingWallpaper)
+                    CancelCompose();
+                await WaitUntilAppliedAsync();
+                await _layouts.SyncAsync();
+                if (generation != _layoutGeneration || _shuttingDown)
+                    return;
+                ForgetLayoutState();
+            }
+
+            _shownLayout = devices.ToList();
+        }
+
         var previous = Monitors.ToDictionary(monitor => monitor.Device.Connector);
         var next = new List<MonitorViewModel>();
         foreach (var device in devices)
@@ -597,6 +621,34 @@ public partial class MainWindowViewModel : ObservableObject
         }
 
         ApplyCommand.NotifyCanExecuteChanged();
+    }
+
+    private static bool SameLayout(IReadOnlyList<MonitorDevice> a, IReadOnlyList<MonitorDevice> b) =>
+        a.Count == b.Count && a.All(m => b.Any(n => n.Connector == m.Connector
+            && n.X == m.X && n.Y == m.Y && n.Width == m.Width && n.Height == m.Height && n.Scale == m.Scale));
+
+    // Edits and the composed image belong to the previous layout.
+    private void ForgetLayoutState()
+    {
+        _autoApply.Cancel();
+        _base.Clear();
+        _edits.Clear();
+        _wallpaperDirty = false;
+        if (!ReferenceEquals(_replayUnder, _composed))
+            _replayUnder?.Dispose();
+        _composed?.Dispose();
+        _composed = null;
+        _composedPath = null;
+        _replayUnder = null;
+        _replay = null;
+        _replayToken = 0;
+        _composeFromReplay = false;
+        _lastPaintToken = 0;
+        _shownCurrentWallpaper = false;
+        if (Status.StartsWith("Applied ", StringComparison.Ordinal) || Status.StartsWith("Assigned ", StringComparison.Ordinal))
+            Status = "";
+        foreach (var monitor in Monitors)
+            monitor.DisposePreview();
     }
 
     [RelayCommand(CanExecute = nameof(CanRefreshPictures))]

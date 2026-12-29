@@ -1,6 +1,7 @@
 ﻿using Avalonia;
 using System;
 using Velopack;
+using Wallpaperer.Watcher;
 
 namespace Wallpaperer;
 
@@ -12,9 +13,37 @@ class Program
     [STAThread]
     public static void Main(string[] args)
     {
-        VelopackApp.Build()
+        var restarted = false;
+        var velopack = VelopackApp.Build()
             .SetAutoApplyOnStartup(false)
-            .Run();
+            .OnRestarted(_ => restarted = true);
+        if (OperatingSystem.IsWindows())
+            velopack.OnBeforeUninstallFastCallback(_ =>
+            {
+                if (OperatingSystem.IsWindows())
+                    WatcherLauncher.DisableAutostart();
+            });
+        velopack.Run();
+
+        if (args.Contains(WatcherLauncher.WatchFlag))
+        {
+            WatcherHost.Run();
+            return;
+        }
+
+        if (restarted)
+        {
+            try
+            {
+                var store = new LayoutStore(LayoutStore.DefaultDirectory());
+                if (store.HasMultiMonitorSetup())
+                    WatcherLauncher.EnsureRunning(store.Directory);
+            }
+            catch (Exception exception)
+            {
+                System.Diagnostics.Trace.WriteLine("Could not restart the watcher: " + exception.Message);
+            }
+        }
 
         BuildAvaloniaApp()
             .StartWithClassicDesktopLifetime(args);

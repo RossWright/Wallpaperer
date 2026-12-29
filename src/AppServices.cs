@@ -3,6 +3,7 @@ using RossWright;
 using RossWright.MetalInjection;
 using Wallpaperer.Services;
 using Wallpaperer.ViewModels;
+using Wallpaperer.Watcher;
 
 namespace Wallpaperer;
 
@@ -18,6 +19,7 @@ public static class AppServices
         services.AddSingleton(UiSettingsStore.Load(UiSettingsStore.DefaultPath()));
         services.AddSingleton(new ThumbnailCache(ThumbnailCache.DefaultDirectory()));
         services.AddSingleton(new PictureCatalogStore(PictureCatalogStore.DefaultPath()));
+        services.AddSingleton<ILayoutMemory>(LayoutMemory.CreateDefault());
         return services.BuildMetalInjectionServiceProvider(options =>
         {
             options.SetEntryAssembly(typeof(AppServices).Assembly);

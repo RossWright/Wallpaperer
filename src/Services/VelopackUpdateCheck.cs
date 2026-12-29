@@ -44,6 +44,8 @@ public sealed class VelopackUpdateCheck : IUpdateCheck
             throw new InvalidOperationException("No update is available.");
 
         await _manager.DownloadUpdatesAsync(_update, _ => { }, cancellationToken).ConfigureAwait(false);
+        // The updater would otherwise kill the watcher or trip over it.
+        await Watcher.WatcherLauncher.StopAsync(Watcher.LayoutStore.DefaultDirectory()).ConfigureAwait(false);
         _manager.ApplyUpdatesAndRestart(_update.TargetFullRelease);
     }
 }

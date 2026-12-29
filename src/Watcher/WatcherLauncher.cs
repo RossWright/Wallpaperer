@@ -1,0 +1,119 @@
+using System.Diagnostics;
+using System.Runtime.Versioning;
+using Microsoft.Win32;
+
+namespace Wallpaperer.Watcher;
+
+public static class WatcherLauncher
+{
+    public const string WatchFlag = "--watch";
+    public const string WatcherRole = "watcher";
+    public const string WindowRole = "window";
+    public const string AutostartFile = "wallpaperer-watcher.desktop";
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunValue = "WallpapererWatcher";
+
+    /// <summary>The command that starts this copy of Wallpaperer, stable across updates.</summary>
+    public static List<string> Command(string? processPath, string? appImage, string baseDirectory)
+    {
+        if (!string.IsNullOrEmpty(appImage))
+            return [appImage];
+        var path = processPath ?? Path.Combine(baseDirectory, "Wallpaperer");
+        return Path.GetFileNameWithoutExtension(path) == "dotnet"
+            ? [path, Path.Combine(baseDirectory, "Wallpaperer.dll")]
+            : [path];
+    }
+
+    private static string? OwnAppImage()
+    {
+        var appDir = Environment.GetEnvironmentVariable("APPDIR");
+        return !string.IsNullOrEmpty(appDir) && Environment.ProcessPath?.StartsWith(appDir, StringComparison.Ordinal) == true
+            ? Environment.GetEnvironmentVariable("APPIMAGE")
+            : null;
+    }
+
+    private static List<string> Command() => Command(Environment.ProcessPath, OwnAppImage(), AppContext.BaseDirectory);
+
+    public static void Start(string? flag = null)
+    {
+        var command = Command();
+        var info = new ProcessStartInfo(command[0]) { UseShellExecute = false, WorkingDirectory = Path.GetTempPath() };
+        foreach (var argument in command.Skip(1))
+            info.ArgumentList.Add(argument);
+        if (flag is not null)
+            info.ArgumentList.Add(flag);
+        // Do not pass on the AppImage mount of the process that is exiting.
+        if (OwnAppImage() is not null)
+            foreach (var key in new[] { "APPDIR", "APPIMAGE", "ARGV0", "OWD" })
+                info.Environment.Remove(key);
+        using var process = Process.Start(info);
+    }
+
+    public static void EnsureRunning(string directory)
+    {
+        EnableAutostart();
+        if (!LocalChannel.IsHosted(directory, WatcherRole))
+            Start(WatchFlag);
+    }
+
+    public static async Task StopAsync(string directory)
+    {
+        if (await LocalChannel.SendAsync(directory, WatcherRole, "quit", TimeSpan.FromSeconds(5)) is null)
+            return;
+        for (var i = 0; i < 50 && LocalChannel.IsHosted(directory, WatcherRole); i++)
+            await Task.Delay(100);
+    }
+
+    public static string AutostartDirectory()
+    {
+        // The snap launcher points XDG_CONFIG_HOME at the real ~/.config, which snapd does not watch.
+        var snapData = Environment.GetEnvironmentVariable("SNAP_USER_DATA");
+        if (!string.IsNullOrEmpty(snapData))
+            return Path.Combine(snapData, ".config", "autostart");
+        var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        if (string.IsNullOrEmpty(config))
+            config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
+        return Path.Combine(config, "autostart");
+    }
+
+    public static string DesktopEntry(IReadOnlyList<string> command) =>
+        "[Desktop Entry]\nType=Application\nName=Wallpaperer monitor watcher\n" +
+        "Comment=Keeps each monitor's wallpaper when the monitor layout changes\n" +
+        $"Exec={string.Join(' ', command.Select(Quote))} {WatchFlag}\n" +
+        $"TryExec={command[0]}\nIcon=wallpaperer\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n";
+
+    private static string Quote(string argument)
+    {
+        var escaped = argument.Replace("%", "%%");
+        if (escaped.All(c => char.IsLetterOrDigit(c) || "/._-+".Contains(c)))
+            return escaped;
+        escaped = escaped.Replace("\\", "\\\\\\\\").Replace("\"", "\\\\\"").Replace("`", "\\\\`").Replace("$", "\\\\$");
+        return $"\"{escaped}\"";
+    }
+
+    public static void EnableAutostart()
+    {
+        var command = Command();
+        if (OperatingSystem.IsWindows())
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+            key.SetValue(RunValue, string.Join(' ', command.Select(c => $"\"{c}\"")) + " " + WatchFlag);
+            return;
+        }
+
+        var directory = AutostartDirectory();
+        var path = Path.Combine(directory, AutostartFile);
+        var entry = DesktopEntry(command);
+        if (File.Exists(path) && File.ReadAllText(path) == entry)
+            return;
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(path, entry);
+    }
+
+    [SupportedOSPlatform("windows")]
+    public static void DisableAutostart()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+        key?.DeleteValue(RunValue, throwOnMissingValue: false);
+    }
+}

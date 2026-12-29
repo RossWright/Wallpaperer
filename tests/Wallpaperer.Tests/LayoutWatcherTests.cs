@@ -1,0 +1,342 @@
+using System.Text;
+using SkiaSharp;
+using Wallpaperer.Models;
+using Wallpaperer.Services;
+using Wallpaperer.ViewModels;
+using Wallpaperer.Watcher;
+
+namespace Wallpaperer.Tests;
+
+public sealed class LayoutWatcherTests : IDisposable
+{
+    private static readonly WatchedMonitor Left = new("DP-1", "serial-a", 0, 0, 40, 20);
+    private static readonly WatchedMonitor Right = new("DP-2", "serial-b", 40, 0, 40, 20);
+    private static readonly WatchedMonitor RightAlone = Right with { X = 0 };
+
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "wallpaperer-tests", Guid.NewGuid().ToString("n"));
+    private readonly LayoutStore _store;
+    private readonly FakeDesktop _desktop = new();
+    private readonly LayoutSwitcher _switcher;
+
+    public LayoutWatcherTests()
+    {
+        Directory.CreateDirectory(_directory);
+        _store = new LayoutStore(Path.Combine(_directory, "layouts"));
+        _switcher = new LayoutSwitcher(_store, _desktop, _desktop);
+    }
+
+    public void Dispose() => Directory.Delete(_directory, recursive: true);
+
+    private sealed class FakeDesktop : IWallpaperApplier, ICurrentWallpaperSource
+    {
+        public string? Path;
+        public int Applied;
+
+        public Task ApplyAsync(string imagePath, CancellationToken cancellationToken)
+        {
+            Path = imagePath;
+            Applied++;
+            return Task.CompletedTask;
+        }
+
+        public Task<CurrentWallpapers> ReadAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new CurrentWallpapers(new WallpaperPicture(Path, "spanned")));
+    }
+
+    private sealed class FakeMonitors(params WatchedMonitor[] monitors) : IWatchedMonitors
+    {
+        public WatchedMonitor[] Monitors = monitors;
+
+        public Task<IReadOnlyList<WatchedMonitor>> ReadAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<WatchedMonitor>>(Monitors);
+    }
+
+    private async Task<string> Apply(WatchedMonitor[] monitors, params SKColor[] colors)
+    {
+        var path = Path.Combine(_directory, $"applied-{Guid.NewGuid():n}.jpg");
+        var devices = monitors.Select(m => m.ToDevice()).ToList();
+        var placements = monitors.Select((m, i) => new ImagePlacement(null, [m.Connector], Color: (uint)colors[i])).ToList();
+        using (var bitmap = WallpaperComposer.Render(devices, placements, default))
+        using (var data = bitmap.Encode(SKEncodedImageFormat.Jpeg, 95))
+            File.WriteAllBytes(path, data.ToArray());
+        _desktop.Path = path;
+        await _store.RecordAsync(path, LayoutMatching.Pair(devices, monitors)!, default);
+        return path;
+    }
+
+    private static void AssertColor(SKColor expected, string? path, int x = 20, int y = 10)
+    {
+        using var bitmap = SKBitmap.Decode(path);
+        var actual = bitmap.GetPixel(x, y);
+        Assert.True(Math.Abs(expected.Red - actual.Red) < 12 && Math.Abs(expected.Green - actual.Green) < 12
+            && Math.Abs(expected.Blue - actual.Blue) < 12, $"Expected {expected}, got {actual}");
+    }
+
+    [Fact]
+    public async Task Shows_the_remaining_monitors_image_and_restores_the_original()
+    {
+        var original = await Apply([Left, Right], SKColors.Red, SKColors.Blue);
+
+        Assert.Null(await _switcher.ApplyAsync([Left, Right], default));
+
+        var single = await _switcher.ApplyAsync([RightAlone], default);
+        Assert.Equal((40, 20), ImageDimensions.TryRead(single!));
+        AssertColor(SKColors.Blue, single);
+        Assert.Null(await _switcher.ApplyAsync([RightAlone], default));
+
+        Assert.Equal(original, await _switcher.ApplyAsync([Left, Right], default));
+    }
+
+    [Fact]
+    public async Task Follows_hardware_identity_when_connectors_are_renamed()
+    {
+        await Apply([Left, Right], SKColors.Red, SKColors.Blue);
+        AssertColor(SKColors.Blue, await _switcher.ApplyAsync([RightAlone with { Connector = "DP-1" }], default));
+    }
+
+    [Fact]
+    public async Task Falls_back_to_the_connector_without_identity()
+    {
+        await Apply([Left with { HardwareId = null }, Right with { HardwareId = null }], SKColors.Red, SKColors.Blue);
+        AssertColor(SKColors.Blue, await _switcher.ApplyAsync([RightAlone with { HardwareId = null }], default));
+    }
+
+    [Fact]
+    public async Task Falls_back_to_the_connector_for_duplicate_identities()
+    {
+        await Apply([Left, Right with { HardwareId = "serial-a" }], SKColors.Red, SKColors.Blue);
+        AssertColor(SKColors.Blue, await _switcher.ApplyAsync([RightAlone with { HardwareId = "serial-a" }], default));
+    }
+
+    [Fact]
+    public async Task Ignores_empty_and_unknown_layouts()
+    {
+        await Apply([Left, Right], SKColors.Red, SKColors.Blue);
+        Assert.Null(await _switcher.ApplyAsync([], default));
+        Assert.Null(await _switcher.ApplyAsync([new WatchedMonitor("DP-1", "projector", 0, 0, 40, 20)], default));
+        Assert.Equal(0, _desktop.Applied);
+    }
+
+    [Fact]
+    public async Task Leaves_a_wallpaper_chosen_elsewhere()
+    {
+        await Apply([Left, Right], SKColors.Red, SKColors.Blue);
+        _desktop.Path = Path.Combine(_directory, "other.jpg");
+        Assert.Null(await _switcher.ApplyAsync([RightAlone], default));
+    }
+
+    [Fact]
+    public async Task Restores_from_its_own_copy_when_the_original_is_gone()
+    {
+        File.Delete(await Apply([Left, Right], SKColors.Red, SKColors.Blue));
+        await _switcher.ApplyAsync([RightAlone], default);
+        var restored = await _switcher.ApplyAsync([Left, Right], default);
+        AssertColor(SKColors.Red, restored);
+        AssertColor(SKColors.Blue, restored, 60);
+        Assert.Null(await _switcher.ApplyAsync([Left, Right], default));
+    }
+
+    [Fact]
+    public async Task Rearranges_monitors_and_fills_a_changed_resolution()
+    {
+        await Apply([Left, Right], SKColors.Red, SKColors.Blue);
+        var swapped = await _switcher.ApplyAsync([RightAlone, Left with { X = 40 }], default);
+        AssertColor(SKColors.Blue, swapped);
+        AssertColor(SKColors.Red, swapped, 60);
+
+        var larger = await _switcher.ApplyAsync([RightAlone with { Width = 80, Height = 60 }], default);
+        AssertColor(SKColors.Blue, larger, 2, 2);
+        AssertColor(SKColors.Blue, larger, 77, 57);
+    }
+
+    [Fact]
+    public async Task Keeps_the_full_setup_when_a_single_monitor_gets_its_own()
+    {
+        var full = await Apply([Left, Right], SKColors.Red, SKColors.Blue);
+        var single = await Apply([RightAlone], SKColors.Green);
+
+        Assert.Equal(full, await _switcher.ApplyAsync([Left, Right], default));
+        Assert.Equal(single, await _switcher.ApplyAsync([RightAlone], default));
+
+        await Apply([Left, Right], SKColors.White, SKColors.White);
+        Assert.Single(_store.Load().Setups);
+        Assert.Single(Directory.GetFiles(_store.Directory, "*.jpg"));
+    }
+
+    [Fact]
+    public void Pairs_window_and_watcher_monitors_across_scales()
+    {
+        MonitorDevice[] drawn = [new("b@80,0", "b", 80, 0, 80, 40, 1, false, 80, 40), new("a@0,0", "a", 0, 0, 80, 40, 1, false, 80, 40)];
+        var paired = LayoutMatching.Pair(drawn, [Left, Right])!;
+        Assert.Equal(Right, paired[0].Monitor);
+        Assert.Equal(80, paired[0].Left);
+        Assert.Equal(Left, paired[1].Monitor);
+        Assert.Null(LayoutMatching.Pair(drawn, [Left]));
+    }
+
+    [Fact]
+    public void Stores_outside_folders_that_reinstalls_remove()
+    {
+        Assert.Equal(Path.Combine("roaming", "Wallpaperer", "layouts"), LayoutStore.ChooseDirectory(true, null, "roaming", "local"));
+        Assert.Equal(Path.Combine("common", "layouts"), LayoutStore.ChooseDirectory(false, "common", "roaming", "local"));
+        Assert.Equal(Path.Combine("local", "wallpaperer", "layouts"), LayoutStore.ChooseDirectory(false, null, "roaming", "local"));
+    }
+
+    [Fact]
+    public void Reads_identity_from_edid_in_sysfs()
+    {
+        var edid = new byte[128];
+        new byte[] { 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0 }.CopyTo(edid, 0);
+        edid[8] = 0x4C;
+        edid[75] = 0xFF;
+        Encoding.ASCII.GetBytes("ABC123\n      ").CopyTo(edid, 77);
+        var output = Directory.CreateDirectory(Path.Combine(_directory, "drm", "card1-HDMI-A-1")).FullName;
+        File.WriteAllText(Path.Combine(output, "status"), "connected\n");
+        File.WriteAllBytes(Path.Combine(output, "edid"), edid);
+
+        var ids = MonitorIdentity.ReadSysfs(Path.Combine(_directory, "drm"));
+        Assert.StartsWith("edid:4C", ids["HDMI-1"]);
+        Assert.EndsWith(":ABC123", ids["HDMI-1"]);
+        Assert.Null(MonitorIdentity.FromEdid(new byte[128]));
+    }
+
+    [Fact]
+    public void Reads_mutter_monitors_with_identity()
+    {
+        var json = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "mutter-current.json"));
+        var monitors = LinuxMonitors.FromMutter(json, new Dictionary<string, string>());
+        Assert.Equal(4, monitors.Count);
+        Assert.All(monitors, m => Assert.StartsWith("mutter:", m.HardwareId));
+    }
+
+    [Fact]
+    public void Builds_launch_and_autostart_commands()
+    {
+        Assert.Equal(["/opt/W.AppImage"], WatcherLauncher.Command("/tmp/.mount/Wallpaperer", "/opt/W.AppImage", "/tmp/.mount/"));
+        Assert.Equal(["/usr/bin/dotnet", Path.Combine("/src", "Wallpaperer.dll")], WatcherLauncher.Command("/usr/bin/dotnet", null, "/src"));
+        var entry = WatcherLauncher.DesktopEntry(["/home/me/My Apps/W.AppImage"]);
+        Assert.Contains("Exec=\"/home/me/My Apps/W.AppImage\" --watch\n", entry);
+    }
+
+    [Fact]
+    public async Task Watcher_acts_once_after_a_burst_of_changes()
+    {
+        var monitors = new FakeMonitors(Left, Right);
+        var seen = new List<int>();
+        var watcher = new LayoutWatcher(monitors, (present, _) =>
+        {
+            lock (seen) seen.Add(present.Count);
+            return Task.CompletedTask;
+        }, TimeSpan.FromMilliseconds(150));
+        using var stop = new CancellationTokenSource();
+        var loop = watcher.RunAsync(stop.Token);
+        await watcher.SyncAsync();
+
+        monitors.Monitors = [];
+        watcher.Notify();
+        await Task.Delay(50);
+        monitors.Monitors = [RightAlone];
+        watcher.Notify();
+        watcher.Notify();
+        await Task.Delay(600);
+        watcher.Notify();
+        await watcher.SyncAsync();
+
+        lock (seen) Assert.Equal([2, 1], seen);
+        stop.Cancel();
+        await loop;
+    }
+
+    [Fact]
+    public async Task Channel_allows_one_host_and_answers_requests()
+    {
+        Assert.Null(await LocalChannel.SendAsync(_directory, "t", "sync", TimeSpan.FromSeconds(1)));
+        using (var host = LocalChannel.TryHost(_directory, "t", r => Task.FromResult("got " + r)))
+        {
+            Assert.NotNull(host);
+            Assert.Null(LocalChannel.TryHost(_directory, "t", r => Task.FromResult("")));
+            Assert.Equal("got sync", await LocalChannel.SendAsync(_directory, "t", "sync", TimeSpan.FromSeconds(5)));
+            Assert.Equal("got quit", await LocalChannel.SendAsync(_directory, "t", "quit", TimeSpan.FromSeconds(5)));
+        }
+
+        Assert.False(LocalChannel.IsHosted(_directory, "t"));
+    }
+
+    [Fact]
+    public async Task Memory_starts_the_watcher_only_for_several_monitors()
+    {
+        var path = await Apply([RightAlone], SKColors.Green);
+        var started = 0;
+        var monitors = new FakeMonitors(RightAlone);
+        var memory = new LayoutMemory(_store, monitors, _ => started++);
+
+        await memory.RememberAsync([RightAlone.ToDevice()], path);
+        Assert.Equal(0, started);
+
+        monitors.Monitors = [Left, Right];
+        await memory.RememberAsync([Left.ToDevice(), Right.ToDevice()], path);
+        Assert.Equal(1, started);
+    }
+
+    [Fact]
+    public void Tray_menu_has_the_three_actions()
+    {
+        var calls = new List<string>();
+        var menu = WatcherHost.Menu(() => calls.Add("hide"), () => calls.Add("open"), () => calls.Add("quit"));
+        Assert.Equal(["Hide this icon", "Open Wallpaperer", "Quit"], menu.Select(i => i.Label));
+        foreach (var item in menu)
+            item.Run();
+        Assert.Equal(["hide", "open", "quit"], calls);
+    }
+
+    private sealed class FakeLayoutSource : IMonitorLayoutSource
+    {
+        public IReadOnlyList<MonitorDevice> Devices = [];
+
+        public Task<MonitorLayout> LoadAsync(Avalonia.Controls.Screens? screens, MonitorDiscovery discovery, CancellationToken cancellationToken) =>
+            Task.FromResult(new MonitorLayout(Devices, null));
+    }
+
+    private sealed class FakeMemory : ILayoutMemory
+    {
+        public List<(int Count, string Path)> Remembered = [];
+        public int Synced;
+
+        public Task RememberAsync(IReadOnlyList<MonitorDevice> drawn, string appliedPath)
+        {
+            Remembered.Add((drawn.Count, appliedPath));
+            return Task.CompletedTask;
+        }
+
+        public Task SyncAsync()
+        {
+            Synced++;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task Window_remembers_applies_and_resets_when_the_layout_changes()
+    {
+        var source = new FakeLayoutSource { Devices = [Left.ToDevice(), Right.ToDevice()] };
+        var memory = new FakeMemory();
+        var viewModel = new MainWindowViewModel(source, _desktop, new ThumbnailCache(_directory),
+            new UiSettingsStore(Path.Combine(_directory, "ui.json"), null), _desktop,
+            wallpaperDirectory: _directory, layouts: memory);
+        await viewModel.ReloadMonitorsAsync(null);
+
+        await viewModel.ApplyScreenColorAsync(viewModel.Monitors[0], 0xFFFF0000);
+        await viewModel.ApplyCommand.ExecuteAsync(null);
+        Assert.Equal([(2, _desktop.Path!)], memory.Remembered);
+
+        await viewModel.ReloadMonitorsAsync(null);
+        Assert.Equal(0, memory.Synced);
+
+        await viewModel.ApplyScreenColorAsync(viewModel.Monitors[1], 0xFF00FF00);
+        source.Devices = [RightAlone.ToDevice()];
+        await viewModel.ReloadMonitorsAsync(null);
+        Assert.Equal(1, memory.Synced);
+        Assert.False(viewModel.ApplyCommand.CanExecute(null));
+        viewModel.Shutdown();
+    }
+}

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Microsoft.Extensions.DependencyInjection;
 using Wallpaperer.ViewModels;
+using Wallpaperer.Watcher;
 
 namespace Wallpaperer.Views;
 
@@ -10,6 +11,7 @@ public partial class MainWindow : Window
 {
     private bool _closeAfterApply;
     private bool _updatePrompted;
+    private LocalChannel? _channel;
 
     public MainWindow()
     {
@@ -25,6 +27,7 @@ public partial class MainWindow : Window
 
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
         Screens.Changed += OnScreensChanged;
+        ListenForTray();
         _ = viewModel.StartAsync(Screens);
     }
 
@@ -48,6 +51,8 @@ public partial class MainWindow : Window
         if (DataContext is MainWindowViewModel viewModel)
         {
             viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _channel?.Dispose();
+            _channel = null;
             viewModel.Shutdown();
             if (viewModel.IsSettingWallpaper)
             {
@@ -90,6 +95,30 @@ public partial class MainWindow : Window
     {
         if (DataContext is MainWindowViewModel viewModel)
             viewModel.ToggleDuplicateImages();
+    }
+
+    // Lets the watcher's tray menu bring this window forward.
+    private void ListenForTray()
+    {
+        try
+        {
+            _channel ??= LocalChannel.TryHost(LayoutStore.DefaultDirectory(), WatcherLauncher.WindowRole, request =>
+            {
+                if (request != "show")
+                    return Task.FromResult("unknown");
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (WindowState == WindowState.Minimized)
+                        WindowState = WindowState.Normal;
+                    Activate();
+                });
+                return Task.FromResult("ok");
+            });
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Trace.WriteLine("Could not listen for the tray: " + exception.Message);
+        }
     }
 
     private void OnScreensChanged(object? sender, EventArgs e)
