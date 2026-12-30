@@ -396,14 +396,35 @@ public sealed class LayoutWatcherTests : IDisposable
     }
 
     [Fact]
-    public void Tray_menu_has_the_three_actions()
+    public void Tray_menu_has_open_and_quit()
     {
         var calls = new List<string>();
-        var menu = WatcherHost.Menu(() => calls.Add("hide"), () => calls.Add("open"), () => calls.Add("quit"));
-        Assert.Equal(["Hide this icon", "Open Wallpaperer", "Quit until next login"], menu.Select(i => i.Label));
+        var menu = WatcherHost.Menu(() => calls.Add("open"), () => calls.Add("quit"));
+        Assert.Equal(["Open Wallpaperer", "Quit"], menu.Select(i => i.Label));
         foreach (var item in menu)
             item.Run();
-        Assert.Equal(["hide", "open", "quit"], calls);
+        Assert.Equal(["open", "quit"], calls);
+    }
+
+    [Fact]
+    public async Task Icon_is_on_by_default_and_hiding_it_does_not_stop_the_watcher()
+    {
+        var control = new FakeControl();
+        var memory = new LayoutMemory(_store, new FakeMonitors(Left, Right), _desktop, _directory, control);
+        Assert.True(memory.ShowsTrayIcon);
+        Assert.True(new LayoutStore(_store.Directory).TrayIconVisible);
+
+        await memory.SetEnabledAsync(true, Desk);
+        await memory.SetTrayIconVisibleAsync(false);
+        Assert.False(memory.ShowsTrayIcon);
+        Assert.False(new LayoutStore(_store.Directory).TrayIconVisible);
+        Assert.True(memory.IsEnabled);
+        Assert.Equal(1, control.Started);
+        Assert.Equal(0, control.Stopped);
+
+        await memory.SetTrayIconVisibleAsync(true);
+        Assert.True(memory.ShowsTrayIcon);
+        Assert.True(memory.IsEnabled);
     }
 
     private sealed class FakeLayoutSource : IMonitorLayoutSource
@@ -419,6 +440,7 @@ public sealed class LayoutWatcherTests : IDisposable
         public List<(int Count, string Path)> Remembered = [];
         public int Synced;
         public bool IsEnabled { get; set; } = true;
+        public bool ShowsTrayIcon { get; set; } = true;
         public bool Fail;
 
         public Task<bool> SetEnabledAsync(bool enabled, IReadOnlyList<MonitorDevice> drawn)
@@ -427,6 +449,12 @@ public sealed class LayoutWatcherTests : IDisposable
                 throw new InvalidOperationException("no luck");
             IsEnabled = enabled;
             return Task.FromResult(true);
+        }
+
+        public Task SetTrayIconVisibleAsync(bool visible)
+        {
+            ShowsTrayIcon = visible;
+            return Task.CompletedTask;
         }
 
         public Task RememberAsync(IReadOnlyList<MonitorDevice> drawn, string appliedPath)
@@ -477,7 +505,9 @@ public sealed class LayoutWatcherTests : IDisposable
             wallpaperDirectory: _directory, layouts: memory);
         await viewModel.ReloadMonitorsAsync(null);
         Assert.False(viewModel.WatcherEnabled);
-        Assert.Equal(OperatingSystem.IsWindows() ? "Run in tray" : "Run in top bar", viewModel.WatcherLabel);
+        Assert.True(viewModel.TrayIconVisible);
+        Assert.Equal("Keep per-monitor wallpapers", viewModel.WatcherLabel);
+        Assert.Equal(OperatingSystem.IsWindows() ? "Show tray icon" : "Show top bar icon", viewModel.TrayIconLabel);
 
         source.Devices = [RightAlone.ToDevice()];
         await viewModel.ReloadMonitorsAsync(null);
@@ -493,6 +523,12 @@ public sealed class LayoutWatcherTests : IDisposable
         Assert.True(viewModel.WatcherEnabled && memory.IsEnabled);
         await viewModel.ToggleWatcherCommand.ExecuteAsync(null);
         Assert.False(viewModel.WatcherEnabled || memory.IsEnabled);
+
+        await viewModel.ToggleTrayIconCommand.ExecuteAsync(null);
+        Assert.False(viewModel.TrayIconVisible || memory.ShowsTrayIcon);
+        Assert.False(viewModel.WatcherEnabled);
+        await viewModel.ToggleTrayIconCommand.ExecuteAsync(null);
+        Assert.True(viewModel.TrayIconVisible && memory.ShowsTrayIcon);
         viewModel.Shutdown();
     }
 }

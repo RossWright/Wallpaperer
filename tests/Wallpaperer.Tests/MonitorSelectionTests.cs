@@ -359,10 +359,10 @@ public class MonitorSelectionTests
                 .GetField("_hasPublished", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(viewModel, true);
 
-            Assert.Equal("Hide Duplicate Images", viewModel.DuplicateImagesLabel);
+            Assert.True(viewModel.ShowDuplicateImages);
             viewModel.ToggleDuplicateImages();
 
-            Assert.Equal("Show Duplicate Images", viewModel.DuplicateImagesLabel);
+            Assert.False(viewModel.ShowDuplicateImages);
             Assert.Equal(["keep.jpg", "other.jpg"], viewModel.Pictures.Select(picture => picture.FileName));
             Assert.Equal("2 images", viewModel.ImageCount);
             Assert.Equal("3", viewModel.ImagesFound);

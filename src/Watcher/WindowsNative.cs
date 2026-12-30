@@ -90,7 +90,7 @@ internal sealed class WindowsMonitors : IWatchedMonitors
 internal sealed class WindowsTray
 {
     private const uint WmDestroy = 0x0002, WmClose = 0x0010, WmDisplayChange = 0x007E, WmDeviceChange = 0x0219;
-    private const uint WmTray = 0x8001, WmHide = 0x8002;
+    private const uint WmTray = 0x8001, WmHide = 0x8002, WmShow = 0x8003;
     private const int WmLeftUp = 0x0202, WmRightUp = 0x0205;
 
     private delegate nint WndProc(nint hwnd, uint message, nint wParam, nint lParam);
@@ -166,7 +166,7 @@ internal sealed class WindowsTray
     private NotifyIcon _icon;
     private bool _visible = true;
 
-    public WindowsTray(IReadOnlyList<TrayItem> items, Action changed)
+    public WindowsTray(IReadOnlyList<TrayItem> items, Action changed, bool visible = true)
     {
         _items = items;
         _changed = changed;
@@ -181,7 +181,9 @@ internal sealed class WindowsTray
             Size = Marshal.SizeOf<NotifyIcon>(), Hwnd = _hwnd, Id = 1, Flags = 1 | 2 | 4, Callback = WmTray,
             Icon = LoadIcon(), Tip = "Wallpaperer", Info = "", InfoTitle = "",
         };
-        Shell_NotifyIconW(0, ref _icon);
+        _visible = visible;
+        if (visible)
+            Shell_NotifyIconW(0, ref _icon);
     }
 
     private static nint LoadIcon()
@@ -214,7 +216,7 @@ internal sealed class WindowsTray
     /// <summary>Lets the running window take the focus this process got from the tray click.</summary>
     public static void PassForeground() => AllowSetForegroundWindow(-1 /* ASFW_ANY */);
 
-    public void Hide() => PostMessageW(_hwnd, WmHide, 0, 0);
+    public void SetVisible(bool visible) => PostMessageW(_hwnd, visible ? WmShow : WmHide, 0, 0);
 
     public void Close() => PostMessageW(_hwnd, WmClose, 0, 0);
 
@@ -232,6 +234,9 @@ internal sealed class WindowsTray
             case WmHide:
                 Remove();
                 return 0;
+            case WmShow:
+                Add();
+                return 0;
             case WmClose:
                 Remove();
                 DestroyWindow(hwnd);
@@ -246,6 +251,13 @@ internal sealed class WindowsTray
         }
 
         return DefWindowProcW(hwnd, message, wParam, lParam);
+    }
+
+    private void Add()
+    {
+        if (!_visible)
+            Shell_NotifyIconW(0, ref _icon);
+        _visible = true;
     }
 
     private void Remove()

@@ -13,11 +13,10 @@ public static class WatcherHost
     public static IWatchedMonitors CreateMonitors() =>
         OperatingSystem.IsWindows() ? new WindowsMonitors() : new LinuxMonitors(new SystemProcessRunner());
 
-    public static IReadOnlyList<TrayItem> Menu(Action hide, Action open, Action quit) =>
+    public static IReadOnlyList<TrayItem> Menu(Action open, Action quit) =>
     [
-        new("Hide this icon", hide),
         new("Open Wallpaperer", open),
-        new("Quit until next login", quit),
+        new("Quit", quit),
     ];
 
     public static void Run()
@@ -27,6 +26,7 @@ public static class WatcherHost
             return;
         using var stop = new CancellationTokenSource();
         LayoutWatcher? watcher = null;
+        Func<Task> applyIcon = () => Task.CompletedTask;
 
         async Task<string> Handle(string request)
         {
@@ -34,6 +34,9 @@ public static class WatcherHost
             {
                 case "sync" when watcher is not null:
                     await watcher.SyncAsync().WaitAsync(stop.Token);
+                    return "ok";
+                case "icon":
+                    await applyIcon();
                     return "ok";
                 case "quit":
                     _ = Task.Delay(100).ContinueWith(_ => stop.Cancel(), TaskScheduler.Default);
@@ -61,9 +64,9 @@ public static class WatcherHost
                 return;
             void Open() => _ = OpenWindowAsync(store.Directory);
             if (OperatingSystem.IsWindows())
-                RunWindows(store, stop, Open, w => watcher = w);
+                RunWindows(store, stop, Open, w => watcher = w, apply => applyIcon = apply);
             else
-                RunLinuxAsync(store, stop, Open, w => watcher = w).GetAwaiter().GetResult();
+                RunLinuxAsync(store, stop, Open, w => watcher = w, apply => applyIcon = apply).GetAwaiter().GetResult();
         }
     }
 
@@ -88,19 +91,23 @@ public static class WatcherHost
         };
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static void RunWindows(LayoutStore store, CancellationTokenSource stop, Action open, Action<LayoutWatcher> ready)
+    private static void RunWindows(LayoutStore store, CancellationTokenSource stop, Action open, Action<LayoutWatcher> ready, Action<Func<Task>> setApplyIcon)
     {
         WindowsMonitors.UsePhysicalPixels();
         var switcher = new LayoutSwitcher(store, new WindowsWallpaperApplier(), new WindowsCurrentWallpaperSource());
         // Polling also catches rearrangements that raise no display-change message.
         var watcher = new LayoutWatcher(new WindowsMonitors(), Applier(switcher), SettleDelay, TimeSpan.FromSeconds(10));
         ready(watcher);
-        WindowsTray? tray = null;
-        tray = new WindowsTray(Menu(() => tray?.Hide(), () =>
+        var tray = new WindowsTray(Menu(() =>
         {
             WindowsTray.PassForeground();
             open();
-        }, stop.Cancel), watcher.Notify);
+        }, stop.Cancel), watcher.Notify, store.TrayIconVisible);
+        setApplyIcon(() =>
+        {
+            tray.SetVisible(store.TrayIconVisible);
+            return Task.CompletedTask;
+        });
         using var registration = stop.Token.Register(tray.Close);
         var loop = Task.Run(() => watcher.RunAsync(stop.Token));
         tray.Run();
@@ -108,7 +115,7 @@ public static class WatcherHost
         loop.Wait(TimeSpan.FromSeconds(5));
     }
 
-    private static async Task RunLinuxAsync(LayoutStore store, CancellationTokenSource stop, Action open, Action<LayoutWatcher> ready)
+    private static async Task RunLinuxAsync(LayoutStore store, CancellationTokenSource stop, Action open, Action<LayoutWatcher> ready, Action<Func<Task>> setApplyIcon)
     {
         using var term = PosixSignalRegistration.Create(PosixSignal.SIGTERM, c => { c.Cancel = true; stop.Cancel(); });
         using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, c => { c.Cancel = true; stop.Cancel(); });
@@ -151,20 +158,46 @@ public static class WatcherHost
         if (!listening)
             _ = PollAsync(watcher, stop.Token);
 
+        var trayGate = new SemaphoreSlim(1, 1);
         LinuxTray? tray = null;
-        if (address is not null)
+        async Task ApplyIcon()
         {
+            await trayGate.WaitAsync();
             try
             {
-                tray = new LinuxTray(address, Menu(() => tray?.Dispose(), open, stop.Cancel));
-                await tray.ShowAsync();
+                if (stop.IsCancellationRequested)
+                    return;
+                if (store.TrayIconVisible)
+                {
+                    if (tray is null && address is not null)
+                    {
+                        try
+                        {
+                            tray = new LinuxTray(address, Menu(open, stop.Cancel));
+                            await tray.ShowAsync();
+                        }
+                        catch (Exception exception)
+                        {
+                            Console.Error.WriteLine("Wallpaperer tray: " + exception.Message);
+                            tray?.Dispose();
+                            tray = null;
+                        }
+                    }
+                }
+                else
+                {
+                    tray?.Dispose();
+                    tray = null;
+                }
             }
-            catch (Exception exception)
+            finally
             {
-                Console.Error.WriteLine("Wallpaperer tray: " + exception.Message);
-                tray?.Dispose();
+                trayGate.Release();
             }
         }
+
+        setApplyIcon(ApplyIcon);
+        await ApplyIcon();
 
         await watcher.RunAsync(stop.Token);
         tray?.Dispose();

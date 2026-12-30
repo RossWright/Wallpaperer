@@ -97,6 +97,8 @@ public partial class MainWindowViewModel : ObservableObject
         _savedAspectId = settings.AspectFilterId;
         AutoApply = settings.AutoApply;
         watcherEnabled = layouts?.IsEnabled ?? false;
+        trayIconVisible = layouts?.ShowsTrayIcon ?? true;
+        showDuplicateImages = !settings.HideDuplicateImages;
         _loadingSettings = false;
         Monitors.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasMonitors));
     }
@@ -196,19 +198,55 @@ public partial class MainWindowViewModel : ObservableObject
 
     public bool CanUseWatcher => _layouts is not null;
 
-    public string WatcherLabel => OperatingSystem.IsWindows() ? "Run in tray" : "Run in top bar";
+    public string WatcherLabel => "Keep per-monitor wallpapers";
+
+    public string TrayIconLabel => OperatingSystem.IsWindows() ? "Show tray icon" : "Show top bar icon";
 
     [ObservableProperty]
     private bool watcherEnabled;
 
+    [ObservableProperty]
+    private bool trayIconVisible = true;
+
+    [ObservableProperty]
+    private bool showDuplicateImages;
+
+    [ObservableProperty]
+    private bool showingHiddenImages;
+
+    [ObservableProperty]
+    private bool hasHiddenImages;
+
     private Task _watcherChange = Task.CompletedTask;
+    private Task _iconChange = Task.CompletedTask;
 
-    public bool IsChangingWatcher => !_watcherChange.IsCompleted;
+    public bool IsChangingWatcher => !_watcherChange.IsCompleted || !_iconChange.IsCompleted;
 
-    public Task WatcherChanged => _watcherChange;
+    public Task WatcherChanged => Task.WhenAll(_watcherChange, _iconChange);
 
     [RelayCommand]
     private Task ToggleWatcherAsync() => _watcherChange = ChangeWatcherAsync();
+
+    [RelayCommand]
+    private Task ToggleTrayIconAsync() => _iconChange = ChangeTrayIconAsync();
+
+    [RelayCommand]
+    public void ToggleDuplicateImages()
+    {
+        _settings.HideDuplicateImages = !_settings.HideDuplicateImages;
+        _settings.Save();
+        ShowDuplicateImages = !_settings.HideDuplicateImages;
+        ApplyFilter();
+    }
+
+    [RelayCommand]
+    private void ToggleHiddenImages()
+    {
+        if (ShowingHiddenImages)
+            HideHiddenImages();
+        else
+            ShowHiddenImages();
+    }
 
     private async Task ChangeWatcherAsync()
     {
@@ -236,6 +274,25 @@ public partial class MainWindowViewModel : ObservableObject
             WatcherEnabled = _layouts.IsEnabled;
             if (!_shuttingDown)
                 Status = $"Could not turn {WatcherLabel} {(enable ? "on" : "off")}: {exception.Message}";
+        }
+    }
+
+    private async Task ChangeTrayIconAsync()
+    {
+        if (_layouts is null || _shuttingDown)
+            return;
+
+        var show = !TrayIconVisible;
+        TrayIconVisible = show;
+        try
+        {
+            await _layouts.SetTrayIconVisibleAsync(show);
+        }
+        catch (Exception exception)
+        {
+            TrayIconVisible = _layouts.ShowsTrayIcon;
+            if (!_shuttingDown)
+                Status = $"Could not change {TrayIconLabel}: {exception.Message}";
         }
     }
 
@@ -1201,17 +1258,6 @@ public partial class MainWindowViewModel : ObservableObject
         ApplyFilter();
     }
 
-    public string DuplicateImagesLabel =>
-        _settings.HideDuplicateImages ? "Show Duplicate Images" : "Hide Duplicate Images";
-
-    public void ToggleDuplicateImages()
-    {
-        _settings.HideDuplicateImages = !_settings.HideDuplicateImages;
-        _settings.Save();
-        OnPropertyChanged(nameof(DuplicateImagesLabel));
-        ApplyFilter();
-    }
-
     private void NoteLibraryChange(bool countsChanged)
     {
         if (countsChanged)
@@ -1257,6 +1303,8 @@ public partial class MainWindowViewModel : ObservableObject
             ShowHiddenLink = showHiddenLink;
         if (HideHiddenLink != hideHiddenLink)
             HideHiddenLink = hideHiddenLink;
+        HasHiddenImages = arranged.HiddenCount > 0;
+        ShowingHiddenImages = _showHidden && HasHiddenImages;
         if (!SamePictures(Pictures, next))
             Pictures = next;
 

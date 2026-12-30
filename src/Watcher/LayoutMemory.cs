@@ -10,8 +10,13 @@ public interface ILayoutMemory
     /// <summary>Whether the user turned the watcher on. Only <see cref="SetEnabledAsync"/> changes it.</summary>
     bool IsEnabled { get; }
 
+    /// <summary>Whether the watcher shows its icon. On by default, and independent of <see cref="IsEnabled"/>.</summary>
+    bool ShowsTrayIcon { get; }
+
     /// <returns>False when the watcher was turned on but has no wallpaper for these monitors yet.</returns>
     Task<bool> SetEnabledAsync(bool enabled, IReadOnlyList<MonitorDevice> drawn);
+
+    Task SetTrayIconVisibleAsync(bool visible);
 
     Task RememberAsync(IReadOnlyList<MonitorDevice> drawn, string appliedPath);
 
@@ -44,6 +49,8 @@ public sealed class LayoutMemory(
         new WatcherLauncher.Control());
 
     public bool IsEnabled => store.WatcherEnabled;
+
+    public bool ShowsTrayIcon => store.TrayIconVisible;
 
     public async Task<bool> SetEnabledAsync(bool enabled, IReadOnlyList<MonitorDevice> drawn)
     {
@@ -136,6 +143,22 @@ public sealed class LayoutMemory(
 
         // A remembered wallpaper left over from another layout is put right by the watcher.
         return plan is not null && store.Manages(state, path);
+    }
+
+    public async Task SetTrayIconVisibleAsync(bool visible)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            store.SetTrayIconVisible(visible);
+            if (!store.WatcherEnabled)
+                return;
+            await LocalChannel.SendAsync(store.Directory, WatcherLauncher.WatcherRole, "icon", TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     public async Task RememberAsync(IReadOnlyList<MonitorDevice> drawn, string appliedPath)

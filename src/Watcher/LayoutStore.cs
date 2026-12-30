@@ -77,6 +77,25 @@ public sealed class LayoutStore(string directory)
         }
     }
 
+    private string IconHiddenPath => PathOf("icon-hidden");
+
+    /// <summary>Whether the watcher shows its tray or top-bar icon. On unless the user hid it.</summary>
+    public bool TrayIconVisible => !File.Exists(IconHiddenPath);
+
+    public void SetTrayIconVisible(bool visible)
+    {
+        if (visible)
+        {
+            if (File.Exists(IconHiddenPath))
+                File.Delete(IconHiddenPath);
+        }
+        else
+        {
+            System.IO.Directory.CreateDirectory(Directory);
+            File.WriteAllText(IconHiddenPath, "");
+        }
+    }
+
     public string PathOf(string file) => Path.Combine(Directory, file);
 
     public async Task<IDisposable> LockAsync(CancellationToken cancellationToken)

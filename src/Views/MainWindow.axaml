@@ -191,14 +191,45 @@
           <Button.Flyout>
             <MenuFlyout Placement="TopEdgeAlignedRight">
               <MenuItem Header="Rescan" Command="{Binding RefreshPicturesCommand}"/>
-              <MenuItem Header="Show Hidden Images"
-                        IsVisible="{Binding ShowHiddenLink}"
-                        Click="OnShowHiddenClick"/>
-              <MenuItem Header="Hide Hidden Images"
-                        IsVisible="{Binding HideHiddenLink}"
-                        Click="OnHideHiddenClick"/>
+              <MenuItem Command="{Binding ToggleHiddenImagesCommand}"
+                        IsVisible="{Binding HasHiddenImages}"
+                        StaysOpenOnClick="True"
+                        AutomationProperties.Name="Show Hidden Images">
+                <MenuItem.Header>
+                  <Grid ColumnDefinitions="*,Auto" MinWidth="220">
+                    <TextBlock Text="Show Hidden Images" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                    <!-- The menu item takes the click, so the whole row toggles. -->
+                    <ToggleSwitch Grid.Column="1"
+                                  IsChecked="{Binding ShowingHiddenImages, Mode=OneWay}"
+                                  OnContent="{x:Null}"
+                                  OffContent="{x:Null}"
+                                  MinWidth="0"
+                                  Margin="0,-6,-12,-6"
+                                  IsHitTestVisible="False"
+                                  Focusable="False"
+                                  VerticalAlignment="Center"/>
+                  </Grid>
+                </MenuItem.Header>
+              </MenuItem>
               <MenuItem Header="Manage Hidden Folders" Click="OnIgnoredFoldersClick"/>
-              <MenuItem Header="{Binding DuplicateImagesLabel}" Click="OnToggleDuplicatesClick"/>
+              <MenuItem Command="{Binding ToggleDuplicateImagesCommand}"
+                        StaysOpenOnClick="True"
+                        AutomationProperties.Name="Show Duplicate Images">
+                <MenuItem.Header>
+                  <Grid ColumnDefinitions="*,Auto" MinWidth="220">
+                    <TextBlock Text="Show Duplicate Images" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                    <ToggleSwitch Grid.Column="1"
+                                  IsChecked="{Binding ShowDuplicateImages, Mode=OneWay}"
+                                  OnContent="{x:Null}"
+                                  OffContent="{x:Null}"
+                                  MinWidth="0"
+                                  Margin="0,-6,-12,-6"
+                                  IsHitTestVisible="False"
+                                  Focusable="False"
+                                  VerticalAlignment="Center"/>
+                  </Grid>
+                </MenuItem.Header>
+              </MenuItem>
               <Separator IsVisible="{Binding CanUseWatcher}"/>
               <MenuItem Command="{Binding ToggleWatcherCommand}"
                         IsVisible="{Binding CanUseWatcher}"
@@ -206,11 +237,30 @@
                         AutomationProperties.Name="{Binding WatcherLabel}"
                         ToolTip.Tip="Keep each monitor's wallpaper when monitors are disconnected or rearranged. Starts when you sign in.">
                 <MenuItem.Header>
-                  <Grid ColumnDefinitions="*,Auto" MinWidth="180">
+                  <Grid ColumnDefinitions="*,Auto" MinWidth="220">
                     <TextBlock Text="{Binding WatcherLabel}" VerticalAlignment="Center" Margin="0,0,16,0"/>
-                    <!-- The menu item takes the click, so the whole row toggles. -->
                     <ToggleSwitch Grid.Column="1"
                                   IsChecked="{Binding WatcherEnabled, Mode=OneWay}"
+                                  OnContent="{x:Null}"
+                                  OffContent="{x:Null}"
+                                  MinWidth="0"
+                                  Margin="0,-6,-12,-6"
+                                  IsHitTestVisible="False"
+                                  Focusable="False"
+                                  VerticalAlignment="Center"/>
+                  </Grid>
+                </MenuItem.Header>
+              </MenuItem>
+              <MenuItem Command="{Binding ToggleTrayIconCommand}"
+                        IsVisible="{Binding CanUseWatcher}"
+                        StaysOpenOnClick="True"
+                        AutomationProperties.Name="{Binding TrayIconLabel}"
+                        ToolTip.Tip="Show the watcher icon. Turning this off leaves the watcher running.">
+                <MenuItem.Header>
+                  <Grid ColumnDefinitions="*,Auto" MinWidth="220">
+                    <TextBlock Text="{Binding TrayIconLabel}" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                    <ToggleSwitch Grid.Column="1"
+                                  IsChecked="{Binding TrayIconVisible, Mode=OneWay}"
                                   OnContent="{x:Null}"
                                   OffContent="{x:Null}"
                                   MinWidth="0"

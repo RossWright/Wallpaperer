@@ -12,9 +12,11 @@ dotnet run --project src/Wallpaperer.csproj
 
 ## Monitor layout changes
 
-Turn on **Run in tray** (Windows) or **Run in top bar** (Linux) in the gear menu to start a small background watcher (`Wallpaperer --watch`) that also starts at login. It is off by default, and applying a wallpaper never turns it on. The watcher takes over the Wallpaperer wallpaper already on screen, if it fits the current monitors, and remembers what each monitor shows whenever you apply another. When monitors are disconnected or rearranged, the watcher waits three seconds and then shows each remaining monitor its own part of that wallpaper. When the original layout returns, it restores the original image.
+Turn on **Keep per-monitor wallpapers** in the gear menu to start a small background watcher (`Wallpaperer --watch`) that also starts at login. It is off by default, and applying a wallpaper never turns it on. The watcher takes over the Wallpaperer wallpaper already on screen, if it fits the current monitors, and remembers what each monitor shows whenever you apply another. When monitors are disconnected or rearranged, the watcher waits three seconds and then shows each remaining monitor its own part of that wallpaper. When the original layout returns, it restores the original image.
 
-The watcher's menu can hide the icon until the watcher next starts, open Wallpaperer, or quit until the next login. Quitting leaves the setting on. To stop the watcher and remove it from login, turn the setting off in the gear menu. Saved layouts and the setting live in `~/.local/share/wallpaperer/layouts`, `~/snap/wallpaperer/common/layouts` for the snap, and `%AppData%\Wallpaperer\layouts` on Windows.
+**Show tray icon** (Windows) or **Show top bar icon** (Linux) is on by default. Turning it off hides the icon while the watcher keeps running. Only that setting brings the icon back. With the watcher off, the icon setting has no effect.
+
+The watcher's menu can open Wallpaperer or quit until the next login. Quitting leaves the setting on. To stop the watcher and remove it from login, turn **Keep per-monitor wallpapers** off. Saved layouts and the settings live in `~/.local/share/wallpaperer/layouts`, `~/snap/wallpaperer/common/layouts` for the snap, and `%AppData%\Wallpaperer\layouts` on Windows.
 
 ## Packages
 

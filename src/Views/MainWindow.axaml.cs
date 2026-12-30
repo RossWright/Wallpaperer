@@ -92,24 +92,6 @@ public partial class MainWindow : Window
         await dialog.ShowDialog(this);
     }
 
-    private void OnShowHiddenClick(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is MainWindowViewModel viewModel)
-            viewModel.ShowHiddenImages();
-    }
-
-    private void OnHideHiddenClick(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is MainWindowViewModel viewModel)
-            viewModel.HideHiddenImages();
-    }
-
-    private void OnToggleDuplicatesClick(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is MainWindowViewModel viewModel)
-            viewModel.ToggleDuplicateImages();
-    }
-
     // Lets the watcher's tray menu bring this window forward.
     private void ListenForTray()
     {
