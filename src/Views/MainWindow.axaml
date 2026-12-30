@@ -252,7 +252,7 @@
                 </MenuItem.Header>
               </MenuItem>
               <MenuItem Command="{Binding ToggleTrayIconCommand}"
-                        IsVisible="{Binding CanUseWatcher}"
+                        IsVisible="{Binding ShowTrayIconSetting}"
                         StaysOpenOnClick="True"
                         AutomationProperties.Name="{Binding TrayIconLabel}"
                         ToolTip.Tip="Show the watcher icon. Turning this off leaves the watcher running.">

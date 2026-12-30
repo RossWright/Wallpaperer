@@ -505,6 +505,7 @@ public sealed class LayoutWatcherTests : IDisposable
             wallpaperDirectory: _directory, layouts: memory);
         await viewModel.ReloadMonitorsAsync(null);
         Assert.False(viewModel.WatcherEnabled);
+        Assert.False(viewModel.ShowTrayIconSetting);
         Assert.True(viewModel.TrayIconVisible);
         Assert.Equal("Keep per-monitor wallpapers", viewModel.WatcherLabel);
         Assert.Equal(OperatingSystem.IsWindows() ? "Show tray icon" : "Show top bar icon", viewModel.TrayIconLabel);
@@ -516,13 +517,16 @@ public sealed class LayoutWatcherTests : IDisposable
         memory.Fail = true;
         await viewModel.ToggleWatcherCommand.ExecuteAsync(null);
         Assert.False(viewModel.WatcherEnabled);
+        Assert.False(viewModel.ShowTrayIconSetting);
         Assert.Contains("no luck", viewModel.Status);
 
         memory.Fail = false;
         await viewModel.ToggleWatcherCommand.ExecuteAsync(null);
         Assert.True(viewModel.WatcherEnabled && memory.IsEnabled);
+        Assert.True(viewModel.ShowTrayIconSetting);
         await viewModel.ToggleWatcherCommand.ExecuteAsync(null);
         Assert.False(viewModel.WatcherEnabled || memory.IsEnabled);
+        Assert.False(viewModel.ShowTrayIconSetting);
 
         await viewModel.ToggleTrayIconCommand.ExecuteAsync(null);
         Assert.False(viewModel.TrayIconVisible || memory.ShowsTrayIcon);

@@ -198,11 +198,14 @@ public partial class MainWindowViewModel : ObservableObject
 
     public bool CanUseWatcher => _layouts is not null;
 
+    public bool ShowTrayIconSetting => CanUseWatcher && WatcherEnabled;
+
     public string WatcherLabel => "Keep per-monitor wallpapers";
 
     public string TrayIconLabel => OperatingSystem.IsWindows() ? "Show tray icon" : "Show top bar icon";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowTrayIconSetting))]
     private bool watcherEnabled;
 
     [ObservableProperty]
