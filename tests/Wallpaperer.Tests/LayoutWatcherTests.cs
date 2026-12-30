@@ -109,6 +109,22 @@ public sealed class LayoutWatcherTests : IDisposable
     }
 
     [Fact]
+    public async Task A_newer_setup_of_identical_monitors_replaces_an_older_one_after_a_rename()
+    {
+        await Apply([Left with { Connector = "DP-0" }], SKColors.Green);
+        var twin = Right with { HardwareId = "serial-a" };
+        await Apply([Left, twin], SKColors.Red, SKColors.Blue);
+
+        AssertColor(SKColors.Red, await _switcher.ApplyAsync([Left], default));
+        AssertColor(SKColors.Blue, await _switcher.ApplyAsync([twin with { X = 0 }], default));
+
+        var full = _desktop.Path;
+        var single = await Apply([Left], SKColors.White);
+        _desktop.Path = full;
+        Assert.Equal(single, await _switcher.ApplyAsync([Left], default));
+    }
+
+    [Fact]
     public async Task Ignores_empty_and_unknown_layouts()
     {
         await Apply([Left, Right], SKColors.Red, SKColors.Blue);

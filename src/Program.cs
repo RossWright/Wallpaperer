@@ -14,8 +14,10 @@ class Program
     public static void Main(string[] args)
     {
         var restarted = false;
+        var installed = false;
         var velopack = VelopackApp.Build()
             .SetAutoApplyOnStartup(false)
+            .OnFirstRun(_ => installed = true)
             .OnRestarted(_ => restarted = true);
         if (OperatingSystem.IsWindows())
             velopack.OnBeforeUninstallFastCallback(_ =>
@@ -42,6 +44,18 @@ class Program
             catch (Exception exception)
             {
                 System.Diagnostics.Trace.WriteLine("Could not restart the watcher: " + exception.Message);
+            }
+        }
+
+        if (installed && OperatingSystem.IsWindows())
+        {
+            try
+            {
+                WatcherLauncher.ResumeAfterInstall(LayoutStore.DefaultDirectory());
+            }
+            catch (Exception exception)
+            {
+                System.Diagnostics.Trace.WriteLine("Could not resume the watcher: " + exception.Message);
             }
         }
 

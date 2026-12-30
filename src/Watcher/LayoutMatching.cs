@@ -78,10 +78,13 @@ public static class LayoutMatching
 
         LayoutPlan? best = null;
         var bestScore = (0, 0);
-        foreach (var setup in setups)
+        for (var i = 0; i < setups.Count; i++)
         {
+            var setup = setups[i];
             var matches = Match(setup.Monitors, present);
             if (matches.Count == 0)
+                continue;
+            if (setups.Skip(i + 1).Any(newer => SupersedesTwins(setup, newer)))
                 continue;
 
             var sameSet = matches.Count == present.Count && matches.Count == setup.Monitors.Count;
@@ -94,6 +97,38 @@ public static class LayoutMatching
         }
 
         return best;
+    }
+
+    /// <summary>
+    /// Whether a newer setup covers every monitor of an older one once identical
+    /// monitors are treated as interchangeable. Their shared id and renamed
+    /// connectors keep <see cref="Match"/> from seeing that.
+    /// </summary>
+    private static bool SupersedesTwins(SavedSetup older, SavedSetup newer)
+    {
+        var present = newer.Monitors.Select(m => m.Monitor).ToList();
+        var twins = present.Concat(older.Monitors.Select(m => m.Monitor))
+            .Where(m => !string.IsNullOrEmpty(m.HardwareId))
+            .Select(m => m.HardwareId!)
+            .Where(id => present.Count(m => m.HardwareId == id) > 1 || older.Monitors.Count(m => m.Monitor.HardwareId == id) > 1)
+            .ToHashSet(StringComparer.Ordinal);
+        if (twins.Count == 0)
+            return false;
+
+        var matches = Match(older.Monitors, present);
+        if (matches.Count == older.Monitors.Count)
+            return false;
+        var free = present.Where(m => !matches.ContainsKey(m.Connector)).ToList();
+        foreach (var left in older.Monitors.Where(m => !matches.ContainsValue(m)))
+        {
+            var id = left.Monitor.HardwareId;
+            var index = id is not null && twins.Contains(id) ? free.FindIndex(m => m.HardwareId == id) : -1;
+            if (index < 0)
+                return false;
+            free.RemoveAt(index);
+        }
+
+        return true;
     }
 
     private static bool SameGeometry(Dictionary<string, SavedMonitor> matches, IReadOnlyList<WatchedMonitor> present)

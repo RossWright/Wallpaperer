@@ -209,6 +209,11 @@ internal sealed class WindowsTray
         }
     }
 
+    [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int process);
+
+    /// <summary>Lets the running window take the focus this process got from the tray click.</summary>
+    public static void PassForeground() => AllowSetForegroundWindow(-1 /* ASFW_ANY */);
+
     public void Hide() => PostMessageW(_hwnd, WmHide, 0, 0);
 
     public void Close() => PostMessageW(_hwnd, WmClose, 0, 0);

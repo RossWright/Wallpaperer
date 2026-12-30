@@ -110,6 +110,24 @@ public static class WatcherLauncher
         File.WriteAllText(path, entry);
     }
 
+    /// <summary>
+    /// Setup stops a running watcher. Starts it again only if the user already has
+    /// it enabled, and never writes the autostart entry.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    public static void ResumeAfterInstall(string directory)
+    {
+        using var run = Registry.CurrentUser.OpenSubKey(RunKey);
+        if (run?.GetValue(RunValue) is not string)
+            return;
+        // An odd first byte means the user turned the entry off in Task Manager or Settings.
+        using var approved = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
+        if (approved?.GetValue(RunValue) is byte[] { Length: > 0 } state && (state[0] & 1) != 0)
+            return;
+        if (!LocalChannel.IsHosted(directory, WatcherRole))
+            Start(WatchFlag);
+    }
+
     [SupportedOSPlatform("windows")]
     public static void DisableAutostart()
     {

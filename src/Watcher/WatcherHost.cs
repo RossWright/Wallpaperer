@@ -91,7 +91,11 @@ public static class WatcherHost
         var watcher = new LayoutWatcher(new WindowsMonitors(), Applier(switcher), SettleDelay, TimeSpan.FromSeconds(10));
         ready(watcher);
         WindowsTray? tray = null;
-        tray = new WindowsTray(Menu(() => tray?.Hide(), open, stop.Cancel), watcher.Notify);
+        tray = new WindowsTray(Menu(() => tray?.Hide(), () =>
+        {
+            WindowsTray.PassForeground();
+            open();
+        }, stop.Cancel), watcher.Notify);
         using var registration = stop.Token.Register(tray.Close);
         var loop = Task.Run(() => watcher.RunAsync(stop.Token));
         tray.Run();
