@@ -20,16 +20,40 @@ class Program
             .OnFirstRun(_ => installed = true)
             .OnRestarted(_ => restarted = true);
         if (OperatingSystem.IsWindows())
+        {
             velopack.OnBeforeUninstallFastCallback(_ =>
             {
                 if (OperatingSystem.IsWindows())
                     WatcherLauncher.DisableAutostart();
             });
+            // Setup kills a watcher started here, and a silent repair does not open
+            // the window, so resume again after Setup exits.
+            velopack.OnAfterInstallFastCallback(_ =>
+            {
+                if (!OperatingSystem.IsWindows())
+                    return;
+                try
+                {
+                    WatcherLauncher.ScheduleResumeAfterInstall();
+                }
+                catch (Exception exception)
+                {
+                    System.Diagnostics.Trace.WriteLine("Could not resume the watcher: " + exception.Message);
+                }
+            });
+        }
         velopack.Run();
 
         if (args.Contains(WatcherLauncher.WatchFlag))
         {
             WatcherHost.Run();
+            return;
+        }
+
+        if (args.Contains(WatcherLauncher.ResumeFlag))
+        {
+            if (OperatingSystem.IsWindows())
+                WatcherLauncher.ResumeAfterInstall(LayoutStore.DefaultDirectory());
             return;
         }
 

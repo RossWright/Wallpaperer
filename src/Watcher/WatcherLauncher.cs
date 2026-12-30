@@ -7,6 +7,7 @@ namespace Wallpaperer.Watcher;
 public static class WatcherLauncher
 {
     public const string WatchFlag = "--watch";
+    public const string ResumeFlag = "--resume-watch";
     public const string WatcherRole = "watcher";
     public const string WindowRole = "window";
     public const string AutostartFile = "wallpaperer-watcher.desktop";
@@ -163,6 +164,24 @@ public static class WatcherLauncher
             return;
         if (!LocalChannel.IsHosted(directory, WatcherRole))
             Start(WatchFlag);
+    }
+
+    /// <summary>
+    /// Setup kills a watcher started from the install hook. Starts the resume
+    /// after Setup has exited, still only when the user left the watcher on.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    public static void ScheduleResumeAfterInstall()
+    {
+        var exe = Command()[0];
+        var start = new ProcessStartInfo
+        {
+            FileName = "cmd.exe",
+            Arguments = "/d /c ping -n 4 127.0.0.1 >nul & start \"\" \"" + exe + "\" " + ResumeFlag,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        Process.Start(start);
     }
 
     public static void DisableAutostart()
