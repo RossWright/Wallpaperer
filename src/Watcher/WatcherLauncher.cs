@@ -12,6 +12,7 @@ public static class WatcherLauncher
     public const string AutostartFile = "wallpaperer-watcher.desktop";
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValue = "WallpapererWatcher";
+    private const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
     /// <summary>The command that starts this copy of Wallpaperer, stable across updates.</summary>
     public static List<string> Command(string? processPath, string? appImage, string baseDirectory)
@@ -49,11 +50,45 @@ public static class WatcherLauncher
         using var process = Process.Start(info);
     }
 
+    /// <summary>Starts the watcher and keeps it starting at login, if the user turned it on.</summary>
     public static void EnsureRunning(string directory)
     {
+        if (!new LayoutStore(directory).WatcherEnabled)
+            return;
         EnableAutostart();
         if (!LocalChannel.IsHosted(directory, WatcherRole))
             Start(WatchFlag);
+    }
+
+    public sealed class Control : IWatcherControl
+    {
+        public async Task StartAsync(string directory)
+        {
+            // Turning it on here overrides an earlier block in Task Manager or Settings.
+            if (OperatingSystem.IsWindows())
+            {
+                using var approved = Registry.CurrentUser.OpenSubKey(ApprovedKey, writable: true);
+                approved?.DeleteValue(RunValue, throwOnMissingValue: false);
+            }
+
+            EnsureRunning(directory);
+            for (var i = 0; i < 100; i++)
+            {
+                if (LocalChannel.IsHosted(directory, WatcherRole))
+                    return;
+                await Task.Delay(100);
+            }
+
+            throw new InvalidOperationException("The background watcher did not start.");
+        }
+
+        async Task IWatcherControl.StopAsync(string directory)
+        {
+            DisableAutostart();
+            await WatcherLauncher.StopAsync(directory);
+            if (LocalChannel.IsHosted(directory, WatcherRole))
+                throw new InvalidOperationException("The background watcher did not stop.");
+        }
     }
 
     public static async Task StopAsync(string directory)
@@ -111,27 +146,36 @@ public static class WatcherLauncher
     }
 
     /// <summary>
-    /// Setup stops a running watcher. Starts it again only if the user already has
-    /// it enabled, and never writes the autostart entry.
+    /// Setup stops a running watcher. Starts it again only if the user turned it on
+    /// in the app and its autostart entry is still active. Never writes that entry.
     /// </summary>
     [SupportedOSPlatform("windows")]
     public static void ResumeAfterInstall(string directory)
     {
+        if (!new LayoutStore(directory).WatcherEnabled)
+            return;
         using var run = Registry.CurrentUser.OpenSubKey(RunKey);
         if (run?.GetValue(RunValue) is not string)
             return;
         // An odd first byte means the user turned the entry off in Task Manager or Settings.
-        using var approved = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
+        using var approved = Registry.CurrentUser.OpenSubKey(ApprovedKey);
         if (approved?.GetValue(RunValue) is byte[] { Length: > 0 } state && (state[0] & 1) != 0)
             return;
         if (!LocalChannel.IsHosted(directory, WatcherRole))
             Start(WatchFlag);
     }
 
-    [SupportedOSPlatform("windows")]
     public static void DisableAutostart()
     {
-        using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
-        key?.DeleteValue(RunValue, throwOnMissingValue: false);
+        if (OperatingSystem.IsWindows())
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+            key?.DeleteValue(RunValue, throwOnMissingValue: false);
+            return;
+        }
+
+        var path = Path.Combine(AutostartDirectory(), AutostartFile);
+        if (File.Exists(path))
+            File.Delete(path);
     }
 }

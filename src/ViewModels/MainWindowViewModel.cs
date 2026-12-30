@@ -96,6 +96,7 @@ public partial class MainWindowViewModel : ObservableObject
         _savedFilterId = settings.SizeFilterId;
         _savedAspectId = settings.AspectFilterId;
         AutoApply = settings.AutoApply;
+        watcherEnabled = layouts?.IsEnabled ?? false;
         _loadingSettings = false;
         Monitors.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasMonitors));
     }
@@ -192,6 +193,51 @@ public partial class MainWindowViewModel : ObservableObject
     private string updateButtonLabel = "Update available";
 
     public event EventHandler? ApplyFinished;
+
+    public bool CanUseWatcher => _layouts is not null;
+
+    public string WatcherLabel => OperatingSystem.IsWindows() ? "Run in tray" : "Run in top bar";
+
+    [ObservableProperty]
+    private bool watcherEnabled;
+
+    private Task _watcherChange = Task.CompletedTask;
+
+    public bool IsChangingWatcher => !_watcherChange.IsCompleted;
+
+    public Task WatcherChanged => _watcherChange;
+
+    [RelayCommand]
+    private Task ToggleWatcherAsync() => _watcherChange = ChangeWatcherAsync();
+
+    private async Task ChangeWatcherAsync()
+    {
+        if (_layouts is null || _shuttingDown)
+            return;
+
+        var enable = !WatcherEnabled;
+        WatcherEnabled = enable;
+        try
+        {
+            if (enable)
+                await WaitUntilAppliedAsync();
+            var ready = await _layouts.SetEnabledAsync(enable, Devices());
+            if (_shuttingDown)
+                return;
+            if (!enable)
+                Status = $"{WatcherLabel} is off.";
+            else if (ready)
+                Status = $"{WatcherLabel} is on. Each monitor keeps its wallpaper when the layout changes.";
+            else
+                Status = $"{WatcherLabel} is on. Apply a wallpaper to start keeping it with these monitors.";
+        }
+        catch (Exception exception)
+        {
+            WatcherEnabled = _layouts.IsEnabled;
+            if (!_shuttingDown)
+                Status = $"Could not turn {WatcherLabel} {(enable ? "on" : "off")}: {exception.Message}";
+        }
+    }
 
     public async Task StartAsync(Screens screens)
     {
@@ -559,7 +605,7 @@ public partial class MainWindowViewModel : ObservableObject
 
         if (_layouts is not null && devices.Count > 0)
         {
-            if (_shownLayout.Count > 0 && !SameLayout(_shownLayout, devices))
+            if (_shownLayout.Count > 0 && !SameLayout(_shownLayout, devices) && _layouts.IsEnabled)
             {
                 _autoApply.Cancel();
                 if (!IsSettingWallpaper)

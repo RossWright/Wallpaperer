@@ -56,7 +56,26 @@ public sealed class LayoutStore(string directory)
         }
     }
 
-    public bool HasMultiMonitorSetup() => Load().Setups.Any(s => s.Monitors.Count > 1);
+    private string EnabledPath => PathOf("watcher-enabled");
+
+    /// <summary>
+    /// The user's choice to run the watcher. Kept here because an autostart entry
+    /// can disappear on its own, for example during a repair reinstall.
+    /// </summary>
+    public bool WatcherEnabled => File.Exists(EnabledPath);
+
+    public void SetWatcherEnabled(bool enabled)
+    {
+        if (enabled)
+        {
+            System.IO.Directory.CreateDirectory(Directory);
+            File.WriteAllText(EnabledPath, "");
+        }
+        else if (File.Exists(EnabledPath))
+        {
+            File.Delete(EnabledPath);
+        }
+    }
 
     public string PathOf(string file) => Path.Combine(Directory, file);
 

@@ -181,7 +181,8 @@
                 BorderBrush="#8A93A3"
                 BorderThickness="1"
                 CornerRadius="18"
-                ToolTip.Tip="Library">
+                ToolTip.Tip="Settings"
+                AutomationProperties.Name="Settings">
           <Viewbox Width="16" Height="16">
             <Path Stretch="Uniform"
                   Fill="{Binding $parent[Button].Foreground}"
@@ -198,6 +199,28 @@
                         Click="OnHideHiddenClick"/>
               <MenuItem Header="Manage Hidden Folders" Click="OnIgnoredFoldersClick"/>
               <MenuItem Header="{Binding DuplicateImagesLabel}" Click="OnToggleDuplicatesClick"/>
+              <Separator IsVisible="{Binding CanUseWatcher}"/>
+              <MenuItem Command="{Binding ToggleWatcherCommand}"
+                        IsVisible="{Binding CanUseWatcher}"
+                        StaysOpenOnClick="True"
+                        AutomationProperties.Name="{Binding WatcherLabel}"
+                        ToolTip.Tip="Keep each monitor's wallpaper when monitors are disconnected or rearranged. Starts when you sign in.">
+                <MenuItem.Header>
+                  <Grid ColumnDefinitions="*,Auto" MinWidth="180">
+                    <TextBlock Text="{Binding WatcherLabel}" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                    <!-- The menu item takes the click, so the whole row toggles. -->
+                    <ToggleSwitch Grid.Column="1"
+                                  IsChecked="{Binding WatcherEnabled, Mode=OneWay}"
+                                  OnContent="{x:Null}"
+                                  OffContent="{x:Null}"
+                                  MinWidth="0"
+                                  Margin="0,-6,-12,-6"
+                                  IsHitTestVisible="False"
+                                  Focusable="False"
+                                  VerticalAlignment="Center"/>
+                  </Grid>
+                </MenuItem.Header>
+              </MenuItem>
             </MenuFlyout>
           </Button.Flyout>
         </Button>

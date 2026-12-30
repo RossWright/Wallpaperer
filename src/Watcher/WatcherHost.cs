@@ -17,12 +17,14 @@ public static class WatcherHost
     [
         new("Hide this icon", hide),
         new("Open Wallpaperer", open),
-        new("Quit", quit),
+        new("Quit until next login", quit),
     ];
 
     public static void Run()
     {
         var store = new LayoutStore(LayoutStore.DefaultDirectory());
+        if (!store.WatcherEnabled)
+            return;
         using var stop = new CancellationTokenSource();
         LayoutWatcher? watcher = null;
 
@@ -54,6 +56,9 @@ public static class WatcherHost
 
         using (channel)
         {
+            // It may have been turned off while this process was starting.
+            if (!store.WatcherEnabled)
+                return;
             void Open() => _ = OpenWindowAsync(store.Directory);
             if (OperatingSystem.IsWindows())
                 RunWindows(store, stop, Open, w => watcher = w);

@@ -12,9 +12,9 @@ dotnet run --project src/Wallpaperer.csproj
 
 ## Monitor layout changes
 
-After you apply a wallpaper across two or more monitors, Wallpaperer remembers what each monitor showed and starts a small background watcher (`Wallpaperer --watch`) that also starts at login. When monitors are disconnected or rearranged, the watcher waits three seconds and then shows each remaining monitor its own part of that wallpaper. When the original layout returns, it restores the original image.
+Turn on **Run in tray** (Windows) or **Run in top bar** (Linux) in the gear menu to start a small background watcher (`Wallpaperer --watch`) that also starts at login. It is off by default, and applying a wallpaper never turns it on. The watcher takes over the Wallpaperer wallpaper already on screen, if it fits the current monitors, and remembers what each monitor shows whenever you apply another. When monitors are disconnected or rearranged, the watcher waits three seconds and then shows each remaining monitor its own part of that wallpaper. When the original layout returns, it restores the original image.
 
-The watcher's tray menu can hide the icon until the watcher next starts, open Wallpaperer, or quit until the next login or apply. Saved layouts live in `~/.local/share/wallpaperer/layouts`, `~/snap/wallpaperer/common/layouts` for the snap, and `%AppData%\Wallpaperer\layouts` on Windows. To turn the watcher off for good, quit it and delete `~/.config/autostart/wallpaperer-watcher.desktop` (or disable its startup entry on Windows); applying another multi-monitor wallpaper turns it back on.
+The watcher's menu can hide the icon until the watcher next starts, open Wallpaperer, or quit until the next login. Quitting leaves the setting on. To stop the watcher and remove it from login, turn the setting off in the gear menu. Saved layouts and the setting live in `~/.local/share/wallpaperer/layouts`, `~/snap/wallpaperer/common/layouts` for the snap, and `%AppData%\Wallpaperer\layouts` on Windows.
 
 ## Packages
 

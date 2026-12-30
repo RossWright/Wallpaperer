@@ -54,6 +54,13 @@ public partial class MainWindow : Window
             _channel?.Dispose();
             _channel = null;
             viewModel.Shutdown();
+            if (viewModel.IsChangingWatcher)
+            {
+                e.Cancel = true;
+                _ = CloseAfterAsync(viewModel.WatcherChanged);
+                return;
+            }
+
             if (viewModel.IsSettingWallpaper)
             {
                 e.Cancel = true;
@@ -68,6 +75,12 @@ public partial class MainWindow : Window
         }
 
         base.OnClosing(e);
+    }
+
+    private async Task CloseAfterAsync(Task work)
+    {
+        await work;
+        Close();
     }
 
     private async void OnIgnoredFoldersClick(object? sender, RoutedEventArgs e)

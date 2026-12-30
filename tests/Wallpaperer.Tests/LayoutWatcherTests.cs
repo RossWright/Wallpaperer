@@ -278,20 +278,121 @@ public sealed class LayoutWatcherTests : IDisposable
         Assert.False(LocalChannel.IsHosted(_directory, "t"));
     }
 
-    [Fact]
-    public async Task Memory_starts_the_watcher_only_for_several_monitors()
+    private sealed class FakeControl : IWatcherControl
     {
-        var path = await Apply([RightAlone], SKColors.Green);
-        var started = 0;
-        var monitors = new FakeMonitors(RightAlone);
-        var memory = new LayoutMemory(_store, monitors, _ => started++);
+        public int Started;
+        public int Stopped;
+        public bool Fail;
 
-        await memory.RememberAsync([RightAlone.ToDevice()], path);
-        Assert.Equal(0, started);
+        public Task StartAsync(string directory)
+        {
+            if (Fail)
+                throw new InvalidOperationException("no luck");
+            Started++;
+            return Task.CompletedTask;
+        }
 
-        monitors.Monitors = [Left, Right];
-        await memory.RememberAsync([Left.ToDevice(), Right.ToDevice()], path);
-        Assert.Equal(1, started);
+        public Task StopAsync(string directory)
+        {
+            Stopped++;
+            return Task.CompletedTask;
+        }
+    }
+
+    private static readonly MonitorDevice[] Desk = [Left.ToDevice(), Right.ToDevice()];
+
+    private string SaveWallpaper(string name, params WatchedMonitor[] monitors)
+    {
+        var path = Path.Combine(_directory, name);
+        var devices = monitors.Select(m => m.ToDevice()).ToList();
+        using var bitmap = WallpaperComposer.Render(devices, [new ImagePlacement(null, [monitors[0].Connector], Color: 0xFFFF0000)], default);
+        using var data = bitmap.Encode(SKEncodedImageFormat.Jpeg, 95);
+        File.WriteAllBytes(path, data.ToArray());
+        _desktop.Path = path;
+        return path;
+    }
+
+    [Fact]
+    public async Task Watcher_is_off_by_default_and_applying_does_not_turn_it_on()
+    {
+        var control = new FakeControl();
+        var memory = new LayoutMemory(_store, new FakeMonitors(Left, Right), _desktop, _directory, control);
+        Assert.False(memory.IsEnabled);
+
+        await memory.RememberAsync(Desk, SaveWallpaper("wallpaperer-1.jpg", Left, Right));
+        Assert.False(memory.IsEnabled);
+        Assert.Equal(0, control.Started);
+        Assert.Empty(_store.Load().Setups);
+    }
+
+    [Fact]
+    public async Task Turning_on_adopts_the_current_wallpaper_and_turning_off_stops()
+    {
+        var control = new FakeControl();
+        var memory = new LayoutMemory(_store, new FakeMonitors(Left, Right), _desktop, _directory, control);
+        var path = SaveWallpaper("wallpaperer-1.jpg", Left, Right);
+
+        Assert.True(await memory.SetEnabledAsync(true, Desk));
+        Assert.True(new LayoutStore(_store.Directory).WatcherEnabled);
+        Assert.Equal(1, control.Started);
+        Assert.Equal(path, Assert.Single(_store.Load().Setups).AppliedPath);
+        AssertColor(SKColors.Red, await _switcher.ApplyAsync([Left], default));
+
+        var next = SaveWallpaper("wallpaperer-2.jpg", Left, Right);
+        await memory.RememberAsync(Desk, next);
+        Assert.Equal(next, Assert.Single(_store.Load().Setups).AppliedPath);
+        Assert.Equal(1, control.Started);
+
+        await memory.SetEnabledAsync(false, Desk);
+        Assert.False(memory.IsEnabled);
+        Assert.Equal(1, control.Stopped);
+    }
+
+    [Fact]
+    public async Task Turning_on_again_keeps_the_larger_setup()
+    {
+        await Apply([Left, Right], SKColors.Red, SKColors.Blue);
+        await _switcher.ApplyAsync([RightAlone], default);
+        var memory = new LayoutMemory(_store, new FakeMonitors(RightAlone), _desktop, _directory, new FakeControl());
+
+        Assert.True(await memory.SetEnabledAsync(true, [RightAlone.ToDevice()]));
+        Assert.Equal(2, Assert.Single(_store.Load().Setups).Monitors.Count);
+    }
+
+    [Fact]
+    public async Task Turning_on_adopts_a_wallpaper_applied_while_off()
+    {
+        await Apply([Left, Right], SKColors.Red, SKColors.Blue);
+        var path = SaveWallpaper("wallpaperer-1.jpg", Left, Right);
+        var memory = new LayoutMemory(_store, new FakeMonitors(Left, Right), _desktop, _directory, new FakeControl());
+
+        Assert.True(await memory.SetEnabledAsync(true, Desk));
+        Assert.Equal(path, Assert.Single(_store.Load().Setups).AppliedPath);
+    }
+
+    [Theory]
+    [InlineData("other.jpg", 2)]
+    [InlineData("wallpaperer-1.jpg", 1)]
+    public async Task Turning_on_skips_wallpapers_it_cannot_use(string name, int count)
+    {
+        SaveWallpaper(name, new[] { Left, Right }[..count]);
+        var control = new FakeControl();
+        var memory = new LayoutMemory(_store, new FakeMonitors(Left, Right), _desktop, _directory, control);
+
+        Assert.False(await memory.SetEnabledAsync(true, Desk));
+        Assert.True(memory.IsEnabled);
+        Assert.Equal(1, control.Started);
+        Assert.Empty(_store.Load().Setups);
+    }
+
+    [Fact]
+    public async Task Failed_start_leaves_the_watcher_off()
+    {
+        var control = new FakeControl { Fail = true };
+        var memory = new LayoutMemory(_store, new FakeMonitors(Left, Right), _desktop, _directory, control);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => memory.SetEnabledAsync(true, Desk));
+        Assert.False(memory.IsEnabled);
+        Assert.Equal(1, control.Stopped);
     }
 
     [Fact]
@@ -299,7 +400,7 @@ public sealed class LayoutWatcherTests : IDisposable
     {
         var calls = new List<string>();
         var menu = WatcherHost.Menu(() => calls.Add("hide"), () => calls.Add("open"), () => calls.Add("quit"));
-        Assert.Equal(["Hide this icon", "Open Wallpaperer", "Quit"], menu.Select(i => i.Label));
+        Assert.Equal(["Hide this icon", "Open Wallpaperer", "Quit until next login"], menu.Select(i => i.Label));
         foreach (var item in menu)
             item.Run();
         Assert.Equal(["hide", "open", "quit"], calls);
@@ -317,6 +418,16 @@ public sealed class LayoutWatcherTests : IDisposable
     {
         public List<(int Count, string Path)> Remembered = [];
         public int Synced;
+        public bool IsEnabled { get; set; } = true;
+        public bool Fail;
+
+        public Task<bool> SetEnabledAsync(bool enabled, IReadOnlyList<MonitorDevice> drawn)
+        {
+            if (Fail)
+                throw new InvalidOperationException("no luck");
+            IsEnabled = enabled;
+            return Task.FromResult(true);
+        }
 
         public Task RememberAsync(IReadOnlyList<MonitorDevice> drawn, string appliedPath)
         {
@@ -353,6 +464,35 @@ public sealed class LayoutWatcherTests : IDisposable
         await viewModel.ReloadMonitorsAsync(null);
         Assert.Equal(1, memory.Synced);
         Assert.False(viewModel.ApplyCommand.CanExecute(null));
+        viewModel.Shutdown();
+    }
+
+    [Fact]
+    public async Task Window_toggles_the_watcher()
+    {
+        var source = new FakeLayoutSource { Devices = Desk };
+        var memory = new FakeMemory { IsEnabled = false };
+        var viewModel = new MainWindowViewModel(source, _desktop, new ThumbnailCache(_directory),
+            new UiSettingsStore(Path.Combine(_directory, "ui.json"), null), _desktop,
+            wallpaperDirectory: _directory, layouts: memory);
+        await viewModel.ReloadMonitorsAsync(null);
+        Assert.False(viewModel.WatcherEnabled);
+        Assert.Equal(OperatingSystem.IsWindows() ? "Run in tray" : "Run in top bar", viewModel.WatcherLabel);
+
+        source.Devices = [RightAlone.ToDevice()];
+        await viewModel.ReloadMonitorsAsync(null);
+        Assert.Equal(0, memory.Synced);
+
+        memory.Fail = true;
+        await viewModel.ToggleWatcherCommand.ExecuteAsync(null);
+        Assert.False(viewModel.WatcherEnabled);
+        Assert.Contains("no luck", viewModel.Status);
+
+        memory.Fail = false;
+        await viewModel.ToggleWatcherCommand.ExecuteAsync(null);
+        Assert.True(viewModel.WatcherEnabled && memory.IsEnabled);
+        await viewModel.ToggleWatcherCommand.ExecuteAsync(null);
+        Assert.False(viewModel.WatcherEnabled || memory.IsEnabled);
         viewModel.Shutdown();
     }
 }

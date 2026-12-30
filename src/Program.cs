@@ -37,9 +37,7 @@ class Program
         {
             try
             {
-                var store = new LayoutStore(LayoutStore.DefaultDirectory());
-                if (store.HasMultiMonitorSetup())
-                    WatcherLauncher.EnsureRunning(store.Directory);
+                WatcherLauncher.EnsureRunning(LayoutStore.DefaultDirectory());
             }
             catch (Exception exception)
             {
