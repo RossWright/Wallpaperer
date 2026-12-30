@@ -15,11 +15,7 @@ public sealed class PictureCatalogStore
 
     public PictureCatalogStore(string path) => _path = path;
 
-    public static string DefaultPath()
-    {
-        var share = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return Path.Combine(share, "wallpaperer", "picture-catalog.json");
-    }
+    public static string DefaultPath() => Path.Combine(AppDataDirectory.Default(), "picture-catalog.json");
 
     public IReadOnlyList<PictureRecord> Load()
     {

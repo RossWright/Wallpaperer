@@ -6,6 +6,7 @@
         SizeToContent="Height"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
+        RequestedThemeVariant="Dark"
         Background="#16181D">
   <StackPanel Margin="20" Spacing="14">
     <WrapPanel x:Name="Swatches" Orientation="Horizontal"/>

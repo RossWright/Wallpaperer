@@ -36,7 +36,9 @@ public class UiSettingsStoreTests
             Assert.Empty(olderFile.HiddenImages);
             Assert.Empty(olderFile.HiddenFolders);
             Assert.Empty(olderFile.ShownImages);
-            Assert.Equal(MonitorDiscovery.Mutter, olderFile.MonitorDiscovery);
+            Assert.Equal(
+                OperatingSystem.IsWindows() || UserHome.IsSnap ? MonitorDiscovery.Avalonia : MonitorDiscovery.Mutter,
+                olderFile.MonitorDiscovery);
 
             again.MonitorDiscovery = MonitorDiscovery.Avalonia;
             again.Save();

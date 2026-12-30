@@ -7,6 +7,7 @@
         SizeToContent="Height"
         MaxHeight="720"
         WindowStartupLocation="CenterOwner"
+        RequestedThemeVariant="Dark"
         Background="#16181D">
   <DockPanel Margin="20">
     <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto">

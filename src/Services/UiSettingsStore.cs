@@ -60,11 +60,7 @@ public sealed class UiSettingsStore
         return MonitorDiscovery.Mutter;
     }
 
-    public static string DefaultPath()
-    {
-        var share = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return Path.Combine(share, "wallpaperer", "ui-settings.json");
-    }
+    public static string DefaultPath() => Path.Combine(AppDataDirectory.Default(), "ui-settings.json");
 
     public static UiSettingsStore Load(string path)
     {

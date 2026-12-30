@@ -97,7 +97,7 @@ public class PictureLibraryOrganizationTests
         Assert.Equal(["/home/ross/Pictures/Sets/One/cat.jpg", "/home/ross/Pictures/keep.jpg"], oneShown.Paths);
 
         PictureLibraryOrganization.HideFolder(pins, hiddenImages, hiddenFolders, shownImages, "/home/ross/Pictures/Sets/One");
-        Assert.Equal(["/home/ross/Pictures/Sets"], hiddenFolders);
+        Assert.Equal([Path.GetFullPath("/home/ross/Pictures/Sets")], hiddenFolders);
 
         PictureLibraryOrganization.ShowFolder(hiddenFolders, "/home/ross/Pictures/Sets");
         var restored = PictureLibraryOrganization.Arrange(pictures, pins, hiddenImages, hiddenFolders, shownImages, showHidden: false);
@@ -119,7 +119,7 @@ public class PictureLibraryOrganizationTests
         PictureLibraryOrganization.HideFolder(pins, hiddenImages, hiddenFolders, shownImages, "/home/ross/Pictures/Sets");
 
         Assert.Equal(
-            ["/home/ross/Pictures/Sets", "/home/ross/Pictures/Trip"],
+            [Path.GetFullPath("/home/ross/Pictures/Sets"), Path.GetFullPath("/home/ross/Pictures/Trip")],
             hiddenFolders.Order(StringComparer.Ordinal));
     }
 
@@ -138,7 +138,7 @@ public class PictureLibraryOrganizationTests
                 home,
             ],
             ancestors);
-        Assert.Equal("Pictures/Sets/One", PictureLibraryOrganization.DisplayFolder(ancestors[0]));
+        Assert.Equal(Path.Combine("Pictures", "Sets", "One"), PictureLibraryOrganization.DisplayFolder(ancestors[0]));
     }
 
     [Fact]
