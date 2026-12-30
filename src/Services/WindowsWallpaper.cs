@@ -17,6 +17,23 @@ public sealed class WindowsWallpaperApplier : IWallpaperApplier
         return Task.CompletedTask;
     }
 
+    /// <summary>Points the desktop at a moved copy of the wallpaper it shows, keeping its position.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static void Repoint(Func<string, string?> moved)
+    {
+        var wallpaper = DesktopWallpaper.Create();
+        try
+        {
+            var path = wallpaper.GetWallpaper(null);
+            if (!string.IsNullOrWhiteSpace(path) && moved(path) is { } target)
+                wallpaper.SetWallpaper(null, target);
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(wallpaper);
+        }
+    }
+
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static void ApplyOnWindows(string imagePath)
     {

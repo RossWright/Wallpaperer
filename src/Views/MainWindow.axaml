@@ -34,10 +34,17 @@
               BorderThickness="1"
               CornerRadius="18"
               Cursor="Help">
+        <!-- This button sits on the dark monitor panel in either theme. -->
+        <Button.Resources>
+          <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#2A2E36"/>
+          <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#3A4150"/>
+          <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#8A93A3"/>
+          <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#8A93A3"/>
+        </Button.Resources>
         <TextBlock Text="?"
                    FontSize="18"
                    FontWeight="SemiBold"
-                   Foreground="{Binding $parent[Button].Foreground}"
+                   Foreground="White"
                    HorizontalAlignment="Center"
                    VerticalAlignment="Center"
                    Margin="0,-1,0,0"/>

@@ -20,6 +20,8 @@ dotnet run --project src/Wallpaperer.csproj
 - `dist/releases.linux.json` and `dist/releases.win.json`
 - the Velopack `.nupkg` files
 
+On Windows, saved wallpapers and settings live in `%AppData%\Wallpaperer`, outside the install folder, so they survive a reinstall.
+
 Create a [GitHub Release](https://github.com/RossWright/Wallpaperer/releases) and attach those files. The website downloads the stable `.deb`, AppImage, and Windows setup names. An installed copy checks the release for its own operating system and shows **Update available** when a newer Velopack package is attached. The files are not committed.
 
 ## Site

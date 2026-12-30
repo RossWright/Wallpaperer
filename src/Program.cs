@@ -16,6 +16,8 @@ class Program
             .SetAutoApplyOnStartup(false)
             .Run();
 
+        Services.AppDataDirectory.MigrateLegacyWindowsData();
+
         BuildAvaloniaApp()
             .StartWithClassicDesktopLifetime(args);
     }

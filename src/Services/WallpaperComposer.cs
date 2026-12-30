@@ -7,11 +7,7 @@ public sealed class WallpaperComposeException(string message) : Exception(messag
 
 public static class WallpaperComposer
 {
-    public static string DefaultDirectory()
-    {
-        var share = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return Path.Combine(share, "wallpaperer");
-    }
+    public static string DefaultDirectory() => AppDataDirectory.Default();
 
     public static SKBitmap Render(
         IReadOnlyList<MonitorDevice> monitors,
