@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Microsoft.Extensions.DependencyInjection;
 using Wallpaperer.ViewModels;
+using Wallpaperer.Watcher;
 
 namespace Wallpaperer.Views;
 
@@ -10,6 +11,7 @@ public partial class MainWindow : Window
 {
     private bool _closeAfterApply;
     private bool _updatePrompted;
+    private LocalChannel? _channel;
 
     public MainWindow()
     {
@@ -25,6 +27,7 @@ public partial class MainWindow : Window
 
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
         Screens.Changed += OnScreensChanged;
+        ListenForTray();
         _ = viewModel.StartAsync(Screens);
     }
 
@@ -48,7 +51,16 @@ public partial class MainWindow : Window
         if (DataContext is MainWindowViewModel viewModel)
         {
             viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _channel?.Dispose();
+            _channel = null;
             viewModel.Shutdown();
+            if (viewModel.IsChangingWatcher)
+            {
+                e.Cancel = true;
+                _ = CloseAfterAsync(viewModel.WatcherChanged);
+                return;
+            }
+
             if (viewModel.IsSettingWallpaper)
             {
                 e.Cancel = true;
@@ -65,6 +77,12 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
+    private async Task CloseAfterAsync(Task work)
+    {
+        await work;
+        Close();
+    }
+
     private async void OnIgnoredFoldersClick(object? sender, RoutedEventArgs e)
     {
         if (DataContext is not MainWindowViewModel viewModel)
@@ -74,22 +92,28 @@ public partial class MainWindow : Window
         await dialog.ShowDialog(this);
     }
 
-    private void OnShowHiddenClick(object? sender, RoutedEventArgs e)
+    // Lets the watcher's tray menu bring this window forward.
+    private void ListenForTray()
     {
-        if (DataContext is MainWindowViewModel viewModel)
-            viewModel.ShowHiddenImages();
-    }
-
-    private void OnHideHiddenClick(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is MainWindowViewModel viewModel)
-            viewModel.HideHiddenImages();
-    }
-
-    private void OnToggleDuplicatesClick(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is MainWindowViewModel viewModel)
-            viewModel.ToggleDuplicateImages();
+        try
+        {
+            _channel ??= LocalChannel.TryHost(LayoutStore.DefaultDirectory(), WatcherLauncher.WindowRole, request =>
+            {
+                if (request != "show")
+                    return Task.FromResult("unknown");
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (WindowState == WindowState.Minimized)
+                        WindowState = WindowState.Normal;
+                    Activate();
+                });
+                return Task.FromResult("ok");
+            });
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Trace.WriteLine("Could not listen for the tray: " + exception.Message);
+        }
     }
 
     private void OnScreensChanged(object? sender, EventArgs e)

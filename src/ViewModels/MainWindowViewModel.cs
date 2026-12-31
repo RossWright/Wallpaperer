@@ -9,6 +9,7 @@ using RossWright.MetalInjection;
 using SkiaSharp;
 using Wallpaperer.Models;
 using Wallpaperer.Services;
+using Wallpaperer.Watcher;
 
 namespace Wallpaperer.ViewModels;
 
@@ -25,6 +26,8 @@ public partial class MainWindowViewModel : ObservableObject
     private readonly PictureCatalogStore? _pictureCatalog;
     private readonly IPictureRoot _pictureRoot;
     private readonly string _wallpaperDirectory;
+    private readonly ILayoutMemory? _layouts;
+    private List<MonitorDevice> _shownLayout = [];
     private CancellationTokenSource? _previewCancellation;
     private CancellationTokenSource? _scanCancellation;
     private CancellationTokenSource? _applyCancellation;
@@ -76,8 +79,10 @@ public partial class MainWindowViewModel : ObservableObject
         string? wallpaperDirectory = null,
         IDesktopPreview? preview = null,
         PictureCatalogStore? pictureCatalog = null,
-        IPictureRoot? pictureRoot = null)
+        IPictureRoot? pictureRoot = null,
+        ILayoutMemory? layouts = null)
     {
+        _layouts = layouts;
         _monitors = monitors;
         _applier = applier;
         _thumbnails = thumbnails;
@@ -91,6 +96,9 @@ public partial class MainWindowViewModel : ObservableObject
         _savedFilterId = settings.SizeFilterId;
         _savedAspectId = settings.AspectFilterId;
         AutoApply = settings.AutoApply;
+        watcherEnabled = layouts?.IsEnabled ?? false;
+        trayIconVisible = layouts?.ShowsTrayIcon ?? true;
+        showDuplicateImages = !settings.HideDuplicateImages;
         _loadingSettings = false;
         Monitors.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasMonitors));
     }
@@ -187,6 +195,109 @@ public partial class MainWindowViewModel : ObservableObject
     private string updateButtonLabel = "Update available";
 
     public event EventHandler? ApplyFinished;
+
+    public bool CanUseWatcher => _layouts is not null;
+
+    public bool ShowTrayIconSetting => CanUseWatcher && WatcherEnabled;
+
+    public string WatcherLabel => "Keep per-monitor wallpapers";
+
+    public string TrayIconLabel => OperatingSystem.IsWindows() ? "Show tray icon" : "Show top bar icon";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowTrayIconSetting))]
+    private bool watcherEnabled;
+
+    [ObservableProperty]
+    private bool trayIconVisible = true;
+
+    [ObservableProperty]
+    private bool showDuplicateImages;
+
+    [ObservableProperty]
+    private bool showingHiddenImages;
+
+    [ObservableProperty]
+    private bool hasHiddenImages;
+
+    private Task _watcherChange = Task.CompletedTask;
+    private Task _iconChange = Task.CompletedTask;
+
+    public bool IsChangingWatcher => !_watcherChange.IsCompleted || !_iconChange.IsCompleted;
+
+    public Task WatcherChanged => Task.WhenAll(_watcherChange, _iconChange);
+
+    [RelayCommand]
+    private Task ToggleWatcherAsync() => _watcherChange = ChangeWatcherAsync();
+
+    [RelayCommand]
+    private Task ToggleTrayIconAsync() => _iconChange = ChangeTrayIconAsync();
+
+    [RelayCommand]
+    public void ToggleDuplicateImages()
+    {
+        _settings.HideDuplicateImages = !_settings.HideDuplicateImages;
+        _settings.Save();
+        ShowDuplicateImages = !_settings.HideDuplicateImages;
+        ApplyFilter();
+    }
+
+    [RelayCommand]
+    private void ToggleHiddenImages()
+    {
+        if (ShowingHiddenImages)
+            HideHiddenImages();
+        else
+            ShowHiddenImages();
+    }
+
+    private async Task ChangeWatcherAsync()
+    {
+        if (_layouts is null || _shuttingDown)
+            return;
+
+        var enable = !WatcherEnabled;
+        WatcherEnabled = enable;
+        try
+        {
+            if (enable)
+                await WaitUntilAppliedAsync();
+            var ready = await _layouts.SetEnabledAsync(enable, Devices());
+            if (_shuttingDown)
+                return;
+            if (!enable)
+                Status = $"{WatcherLabel} is off.";
+            else if (ready)
+                Status = $"{WatcherLabel} is on. Each monitor keeps its wallpaper when the layout changes.";
+            else
+                Status = $"{WatcherLabel} is on. Apply a wallpaper to start keeping it with these monitors.";
+        }
+        catch (Exception exception)
+        {
+            WatcherEnabled = _layouts.IsEnabled;
+            if (!_shuttingDown)
+                Status = $"Could not turn {WatcherLabel} {(enable ? "on" : "off")}: {exception.Message}";
+        }
+    }
+
+    private async Task ChangeTrayIconAsync()
+    {
+        if (_layouts is null || _shuttingDown)
+            return;
+
+        var show = !TrayIconVisible;
+        TrayIconVisible = show;
+        try
+        {
+            await _layouts.SetTrayIconVisibleAsync(show);
+        }
+        catch (Exception exception)
+        {
+            TrayIconVisible = _layouts.ShowsTrayIcon;
+            if (!_shuttingDown)
+                Status = $"Could not change {TrayIconLabel}: {exception.Message}";
+        }
+    }
 
     public async Task StartAsync(Screens screens)
     {
@@ -422,6 +533,8 @@ public partial class MainWindowViewModel : ObservableObject
                 IsSettingWallpaper = true;
                 Status = "Setting wallpaper…";
                 await _applier.ApplyAsync(pending.Value.Saved.Path, CancellationToken.None);
+                if (_layouts is not null)
+                    await _layouts.RememberAsync(devices, pending.Value.Saved.Path);
                 WallpaperHistory.Commit(pending.Value.Saved.Replace);
                 AdoptSavedWallpaper(pending.Value.Saved);
                 cancellation.ThrowIfCancellationRequested();
@@ -550,6 +663,23 @@ public partial class MainWindowViewModel : ObservableObject
         if (generation != _layoutGeneration || _shuttingDown)
             return;
 
+        if (_layouts is not null && devices.Count > 0)
+        {
+            if (_shownLayout.Count > 0 && !SameLayout(_shownLayout, devices) && _layouts.IsEnabled)
+            {
+                _autoApply.Cancel();
+                if (!IsSettingWallpaper)
+                    CancelCompose();
+                await WaitUntilAppliedAsync();
+                await _layouts.SyncAsync();
+                if (generation != _layoutGeneration || _shuttingDown)
+                    return;
+                ForgetLayoutState();
+            }
+
+            _shownLayout = devices.ToList();
+        }
+
         var previous = Monitors.ToDictionary(monitor => monitor.Device.Connector);
         var next = new List<MonitorViewModel>();
         foreach (var device in devices)
@@ -597,6 +727,34 @@ public partial class MainWindowViewModel : ObservableObject
         }
 
         ApplyCommand.NotifyCanExecuteChanged();
+    }
+
+    private static bool SameLayout(IReadOnlyList<MonitorDevice> a, IReadOnlyList<MonitorDevice> b) =>
+        a.Count == b.Count && a.All(m => b.Any(n => n.Connector == m.Connector
+            && n.X == m.X && n.Y == m.Y && n.Width == m.Width && n.Height == m.Height && n.Scale == m.Scale));
+
+    // Edits and the composed image belong to the previous layout.
+    private void ForgetLayoutState()
+    {
+        _autoApply.Cancel();
+        _base.Clear();
+        _edits.Clear();
+        _wallpaperDirty = false;
+        if (!ReferenceEquals(_replayUnder, _composed))
+            _replayUnder?.Dispose();
+        _composed?.Dispose();
+        _composed = null;
+        _composedPath = null;
+        _replayUnder = null;
+        _replay = null;
+        _replayToken = 0;
+        _composeFromReplay = false;
+        _lastPaintToken = 0;
+        _shownCurrentWallpaper = false;
+        if (Status.StartsWith("Applied ", StringComparison.Ordinal) || Status.StartsWith("Assigned ", StringComparison.Ordinal))
+            Status = "";
+        foreach (var monitor in Monitors)
+            monitor.DisposePreview();
     }
 
     [RelayCommand(CanExecute = nameof(CanRefreshPictures))]
@@ -1103,17 +1261,6 @@ public partial class MainWindowViewModel : ObservableObject
         ApplyFilter();
     }
 
-    public string DuplicateImagesLabel =>
-        _settings.HideDuplicateImages ? "Show Duplicate Images" : "Hide Duplicate Images";
-
-    public void ToggleDuplicateImages()
-    {
-        _settings.HideDuplicateImages = !_settings.HideDuplicateImages;
-        _settings.Save();
-        OnPropertyChanged(nameof(DuplicateImagesLabel));
-        ApplyFilter();
-    }
-
     private void NoteLibraryChange(bool countsChanged)
     {
         if (countsChanged)
@@ -1159,6 +1306,8 @@ public partial class MainWindowViewModel : ObservableObject
             ShowHiddenLink = showHiddenLink;
         if (HideHiddenLink != hideHiddenLink)
             HideHiddenLink = hideHiddenLink;
+        HasHiddenImages = arranged.HiddenCount > 0;
+        ShowingHiddenImages = _showHidden && HasHiddenImages;
         if (!SamePictures(Pictures, next))
             Pictures = next;
 

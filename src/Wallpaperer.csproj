@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\wallpaperer.png" />
+    <EmbeddedResource Include="..\packaging\icons\hicolor\64x64\apps\wallpaperer.png" LogicalName="tray.png" />
     <Content Include="GnomeShell\preview-desktop.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
@@ -27,6 +28,7 @@
     </PackageReference>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="RossWright.MetalInjection" Version="2026.2.0" />
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
     <PackageReference Include="Velopack" Version="1.2.0" />
   </ItemGroup>
 </Project>

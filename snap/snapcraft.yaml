@@ -52,6 +52,8 @@ apps:
     # App Center matches this id to the desktop entry.
     common-id: io.github.RossWright.Wallpaperer
     desktop: snap/gui/wallpaperer.desktop
+    # The app writes this file when "Keep per-monitor wallpapers" is turned on.
+    autostart: wallpaperer-watcher.desktop
     plugs:
       - desktop
       - desktop-legacy
