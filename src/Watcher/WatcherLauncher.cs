@@ -112,11 +112,40 @@ public static class WatcherLauncher
         return Path.Combine(config, "autostart");
     }
 
-    public static string DesktopEntry(IReadOnlyList<string> command) =>
+    /// <summary>
+    /// Login starts this launcher, which lives with the user's Wallpaperer data.
+    /// The desktop entry must not point at a build or install path that can disappear.
+    /// </summary>
+    public static string LauncherPath()
+    {
+        var snapCommon = Environment.GetEnvironmentVariable("SNAP_USER_COMMON");
+        if (!string.IsNullOrEmpty(snapCommon))
+            return Path.Combine(snapCommon, "start-watcher");
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return Path.Combine(local, "wallpaperer", "start-watcher");
+    }
+
+    public static string DesktopEntry(string launcher) =>
         "[Desktop Entry]\nType=Application\nName=Wallpaperer monitor watcher\n" +
         "Comment=Keeps each monitor's wallpaper when the monitor layout changes\n" +
-        $"Exec={string.Join(' ', command.Select(Quote))} {WatchFlag}\n" +
-        $"TryExec={command[0]}\nIcon=wallpaperer\nTerminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n";
+        $"Exec={Quote(launcher)}\n" +
+        $"TryExec={launcher}\nIcon=wallpaperer\nTerminal=false\nNoDisplay=true\n" +
+        "StartupNotify=false\nX-GNOME-Autostart-enabled=true\n";
+
+    public static string LauncherScript(IReadOnlyList<string> command, string enabledPath)
+    {
+        var checks = string.Join("\n", command.Select(part =>
+            $"if [ ! -e {ShellQuote(part)} ]; then\n  exit 0\nfi"));
+        var exec = string.Join(' ', command.Select(ShellQuote)) + " " + WatchFlag;
+        return "#!/bin/sh\n" +
+            "# Starts the layout watcher at login. Missing files exit at once so GDM is never blocked.\n" +
+            $"if [ ! -f {ShellQuote(enabledPath)} ]; then\n  exit 0\nfi\n" +
+            checks + "\n" +
+            $"exec {exec}\n";
+    }
+
+    private static string ShellQuote(string value) =>
+        "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 
     private static string Quote(string argument)
     {
@@ -137,9 +166,23 @@ public static class WatcherLauncher
             return;
         }
 
+        var launcher = LauncherPath();
+        var enabledPath = Path.Combine(LayoutStore.DefaultDirectory(), "watcher-enabled");
+        var script = LauncherScript(command, enabledPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(launcher)!);
+        if (!File.Exists(launcher) || File.ReadAllText(launcher) != script)
+        {
+            File.WriteAllText(launcher, script);
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(launcher,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                    UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+                    UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        }
+
         var directory = AutostartDirectory();
         var path = Path.Combine(directory, AutostartFile);
-        var entry = DesktopEntry(command);
+        var entry = DesktopEntry(launcher);
         if (File.Exists(path) && File.ReadAllText(path) == entry)
             return;
         Directory.CreateDirectory(directory);
@@ -196,5 +239,8 @@ public static class WatcherLauncher
         var path = Path.Combine(AutostartDirectory(), AutostartFile);
         if (File.Exists(path))
             File.Delete(path);
+        var launcher = LauncherPath();
+        if (File.Exists(launcher))
+            File.Delete(launcher);
     }
 }

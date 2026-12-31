@@ -9,6 +9,12 @@ public sealed class LinuxMonitors(IProcessRunner processes) : IWatchedMonitors
 {
     public bool UsesMutter { get; private set; }
 
+    internal static readonly string[] MutterStateArguments =
+    [
+        "--user", "--timeout=5", "--json=short", "call", "org.gnome.Mutter.DisplayConfig",
+        "/org/gnome/Mutter/DisplayConfig", "org.gnome.Mutter.DisplayConfig", "GetCurrentState",
+    ];
+
     public async Task<IReadOnlyList<WatchedMonitor>> ReadAsync(CancellationToken cancellationToken)
     {
         var edids = MonitorIdentity.ReadSysfs();
@@ -16,10 +22,7 @@ public sealed class LinuxMonitors(IProcessRunner processes) : IWatchedMonitors
         {
             try
             {
-                var result = await processes.RunAsync("busctl",
-                    ["--user", "--json=short", "call", "org.gnome.Mutter.DisplayConfig",
-                     "/org/gnome/Mutter/DisplayConfig", "org.gnome.Mutter.DisplayConfig", "GetCurrentState"],
-                    cancellationToken);
+                var result = await processes.RunAsync("busctl", MutterStateArguments, cancellationToken);
                 if (result.ExitCode == 0)
                 {
                     UsesMutter = true;

@@ -15,6 +15,15 @@ public interface IProcessRunner
 [Singleton<IProcessRunner>]
 public sealed class SystemProcessRunner : IProcessRunner
 {
+    private readonly TimeSpan? _timeout;
+
+    public SystemProcessRunner()
+    {
+    }
+
+    /// <summary>Stops a helper that does not exit, so a login watcher cannot wait forever.</summary>
+    public SystemProcessRunner(TimeSpan timeout) => _timeout = timeout;
+
     public async Task<ProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
         var start = new ProcessStartInfo
@@ -34,16 +43,25 @@ public sealed class SystemProcessRunner : IProcessRunner
 
         var stdoutTask = process.StandardOutput.ReadToEndAsync();
         var stderrTask = process.StandardError.ReadToEndAsync();
-        using var killOnCancel = cancellationToken.Register(() => TryTerminate(process));
+        using var timeout = _timeout is { } limit ? new CancellationTokenSource(limit) : null;
+        using var linked = timeout is null
+            ? null
+            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
+        var waitToken = linked?.Token ?? cancellationToken;
+        using var killOnCancel = waitToken.Register(() => TryTerminate(process));
         try
         {
-            await process.WaitForExitAsync(cancellationToken);
+            await process.WaitForExitAsync(waitToken);
         }
         catch (OperationCanceledException)
         {
             TryTerminate(process);
             if (!process.WaitForExit(TimeSpan.FromSeconds(2)))
                 TryKill(process);
+
+            // A helper timeout is a failed read, not a watcher shutdown.
+            if (!cancellationToken.IsCancellationRequested)
+                return new ProcessResult(124, await stdoutTask, "Timed out.");
 
             throw;
         }

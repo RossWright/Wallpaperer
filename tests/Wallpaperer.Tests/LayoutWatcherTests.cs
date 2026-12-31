@@ -230,8 +230,54 @@ public sealed class LayoutWatcherTests : IDisposable
     {
         Assert.Equal(["/opt/W.AppImage"], WatcherLauncher.Command("/tmp/.mount/Wallpaperer", "/opt/W.AppImage", "/tmp/.mount/"));
         Assert.Equal(["/usr/bin/dotnet", Path.Combine("/src", "Wallpaperer.dll")], WatcherLauncher.Command("/usr/bin/dotnet", null, "/src"));
-        var entry = WatcherLauncher.DesktopEntry(["/home/me/My Apps/W.AppImage"]);
-        Assert.Contains("Exec=\"/home/me/My Apps/W.AppImage\" --watch\n", entry);
+        var launcher = "/home/me/.local/share/wallpaperer/start-watcher";
+        var entry = WatcherLauncher.DesktopEntry(launcher);
+        Assert.Contains($"Exec={launcher}\n", entry);
+        Assert.Contains($"TryExec={launcher}\n", entry);
+        Assert.Contains("StartupNotify=false\n", entry);
+        Assert.DoesNotContain("--watch", entry);
+        Assert.DoesNotContain("/bin/Debug/", entry);
+    }
+
+    [Fact]
+    public void Autostart_launcher_exits_when_the_binary_is_gone()
+    {
+        var enabled = Path.Combine(_directory, "watcher-enabled");
+        File.WriteAllText(enabled, "");
+        var missing = Path.Combine(_directory, "gone", "Wallpaperer");
+        var script = WatcherLauncher.LauncherScript([missing], enabled);
+        Assert.Contains(missing, script);
+        Assert.DoesNotContain("bin/Debug", WatcherLauncher.DesktopEntry(WatcherLauncher.LauncherPath()));
+
+        var path = Path.Combine(_directory, "start-watcher");
+        File.WriteAllText(path, script);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        var start = new System.Diagnostics.ProcessStartInfo("/bin/sh", path)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        using var process = System.Diagnostics.Process.Start(start)!;
+        Assert.True(process.WaitForExit(3000), "The login launcher blocked instead of exiting.");
+        Assert.Equal(0, process.ExitCode);
+    }
+
+    [Fact]
+    public void Mutter_reads_give_up_instead_of_waiting_out_a_login()
+    {
+        Assert.Contains("--timeout=5", LinuxMonitors.MutterStateArguments);
+    }
+
+    [Fact]
+    public async Task Watcher_process_runner_returns_when_a_helper_hangs()
+    {
+        var runner = new SystemProcessRunner(TimeSpan.FromMilliseconds(400));
+        var started = DateTime.UtcNow;
+        var result = await runner.RunAsync("sleep", ["30"], default);
+        Assert.Equal(124, result.ExitCode);
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(5));
     }
 
     [Fact]

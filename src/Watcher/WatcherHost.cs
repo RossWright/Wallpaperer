@@ -120,7 +120,8 @@ public static class WatcherHost
         using var term = PosixSignalRegistration.Create(PosixSignal.SIGTERM, c => { c.Cancel = true; stop.Cancel(); });
         using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, c => { c.Cancel = true; stop.Cancel(); });
 
-        var processes = new SystemProcessRunner();
+        // busctl and gsettings must not sit on a stuck session bus during login.
+        var processes = new SystemProcessRunner(TimeSpan.FromSeconds(8));
         var monitors = new LinuxMonitors(processes);
         var switcher = new LayoutSwitcher(store, new GnomeWallpaperApplier(processes), new GnomeCurrentWallpaperSource(processes));
         var address = DBusAddress.Session;
